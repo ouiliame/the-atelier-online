@@ -205,7 +205,7 @@ export async function openRoom(canvas,progress){
  function draw(seconds,moving,dueling,printed,world,blend=1){
   if(dueling!==sparring){sparring=dueling;light.stage(sparring);revision++}
   camera.updateMatrixWorld();water.update(seconds,camera);if(!afterHours)cast.pose(seconds,camera)
-  collection(world?.placed,camera)
+  collection(world?.placed,camera,world?.bulbs)
   print?.(seconds,printed,world,camera)
   const shading=blinds(world?.shades,seconds)
   if(pieces.sync(world?.props,seconds)||shading){renderer.shadowMap.needsUpdate=true;revision++}
@@ -218,5 +218,5 @@ export async function openRoom(canvas,progress){
   }else renderer.render(scene,camera)
   if(!refined){refined=true;refineRoom(model,scene,materials,()=>revision++)}
  }
- return {hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
+ return {prep,touch(){renderer.shadowMap.needsUpdate=true;revision++},hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
 }

@@ -1,10 +1,11 @@
 // These are personal to the participant. An observer can see the activity,
 // never the underlying profile's history or XP.
 import {record} from './residence.js'
+import {record as publicEvent} from './world-log.js'
 const labels={making:'Making',care:'Hospitality',music:'Ensemble',focus:'Focus',planning:'Collaboration',hosting:'Hosting'}
 const disciplines={print:'making',sketch:'making',design:'making',tea:'care',blend:'care',tidy:'care',water:'care',
  coffee:'care',play:'music',listen:'music',focus:'focus',meditate:'focus',read:'focus',meet:'planning',plan:'planning',
- story:'planning',present:'hosting',show:'hosting'}
+ story:'planning',tune:'music',recipe:'care',present:'hosting',show:'hosting'}
 const thresholds=[0,12,36,85,175]
 const perks=[
  'Start a club with a neighbor.',
@@ -26,9 +27,14 @@ export function earn(s,p,id,points,others,now){
  const help=before<4&&others.some(q=>level(q,id)>=4)?2:0
  xp[id]=Math.min(999999,(xp[id]||0)+points+bonus+help)
  const after=level(p,id)
- if(after>before)record(s,p,now,'skill',labels[id]+' reached level '+after+'. '+perks[after-1])
+ if(after>before){
+  publicEvent(s,'skill-level',{who:p.id},now)
+  record(s,p,now,'skill',labels[id]+' reached level '+after+'. '+perks[after-1])
+ }
 }
 export function rewardActivity(s,p,action,others,seconds,now){
+ // Called once per completed activity, never on stop or a failed start.
+ if(action==='print')publicEvent(s,'print-finished',{who:p.id,place:p.place},now)
  if(seconds<8)return
  // A brief late arrival doesn't earn group credit for the full session.
  const partners=others.filter(q=>now-q.doing.began>=8000)

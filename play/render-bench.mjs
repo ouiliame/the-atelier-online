@@ -1,4 +1,4 @@
-// Render benchmark: node play/render-bench.mjs <label> [--shots-only|--no-shots] [--desktop|--phone]
+// Render benchmark: node play/render-bench.mjs <label> [--shots-only|--no-shots] [--desktop|--phone] [--hour=17.4]
 // Builds with BENCH=1, serves play/dist, writes work/render/<label>/.
 // Playwright is resolved from PLAYWRIGHT_CORE or a local install.
 import {createServer} from 'node:http'
@@ -8,7 +8,7 @@ import {createRequire} from 'node:module'
 import {resolve,extname} from 'node:path'
 import {tmpdir} from 'node:os'
 const root=resolve(import.meta.dirname,'..'),[label='run',...flags]=process.argv.slice(2)
-const has=f=>flags.includes(f)
+const has=f=>flags.includes(f),hour=+flags.find(f=>f.startsWith('--hour='))?.slice(7)
 // One GPU run at a time across worktrees, so timings stay comparable.
 const lock=resolve(tmpdir(),'atelier-render-bench.lock')
 for(let i=0;;i++){
@@ -34,7 +34,7 @@ const server=createServer((q,r)=>{
  r.writeHead(200,{'content-type':types[extname(file)]||'application/octet-stream'});createReadStream(file).pipe(r)
 }).listen(0,'127.0.0.1')
 await new Promise(ok=>server.once('listening',ok))
-const url='http://127.0.0.1:'+server.address().port+'/render-bench.html'
+const url='http://127.0.0.1:'+server.address().port+'/render-bench.html?'+[hour&&'hour='+hour,has('--crafted')&&'crafted'].filter(Boolean).join('&')
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=metal','--enable-gpu','--disable-frame-rate-limit','--disable-gpu-vsync']})
 const sizes=has('--desktop')?['desktop']:has('--phone')?['phone']:['desktop','phone']
 const report={label,at:new Date().toISOString()}
@@ -53,6 +53,7 @@ try{
    r.cut=await page.evaluate(()=>window.bench.still())
    r.walk=await page.evaluate(()=>window.bench.walk())
   }
+  if(has('--probe'))console.log(JSON.stringify(await page.evaluate(()=>window.bench.probe()),null,1))
   if(!has('--no-shots'))for(const v of await page.evaluate(()=>window.bench.views)){
    await page.evaluate(v=>window.bench.view(v),v)
    await page.screenshot({path:resolve(out,name+'-'+v+'.jpg'),type:'jpeg',quality:92,scale:'css'})
