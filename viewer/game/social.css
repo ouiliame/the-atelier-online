@@ -7,7 +7,7 @@
  --paper:var(--cream);--ink:#240b15;--nut:var(--brass);--muted:#cdb8ab;--sage:var(--brass);--line:#f7ead833;--field:#f7ead80f;
  --act:var(--cream);--acts:var(--print);
  --pad:clamp(20px,3.05vw,56px);--top:calc(60px + env(safe-area-inset-top));--foot:calc(72px + env(safe-area-inset-bottom));--leaf:clamp(360px,29vw,430px);
- --halo:0 0 2px #150a0e,0 0 5px #150a0e,0 0 5px #150a0ecc,0 1px 14px #150a0ecc;
+ --halo:1px 0 1px #150a0e,-1px 0 1px #150a0e,0 1px 1px #150a0e,0 -1px 1px #150a0e,0 0 4px #150a0e,0 0 5px #150a0e,0 1px 14px #150a0ecc;
  --serif:Atelier,Georgia,serif;font:520 15px/1.5 Manrope,sans-serif;color:var(--paper);background:var(--mount)
 }
 *{box-sizing:border-box}
@@ -28,7 +28,7 @@ button{border:0;background:none;cursor:pointer;padding:0;display:inline-flex;ali
 button:disabled{opacity:.55;cursor:default}
 :is(button,a,summary):focus-visible{outline:2px solid var(--brass);outline-offset:3px}
 kbd{font:650 11px/18px Manrope,sans-serif;min-width:19px;padding:0 4px;text-align:center;border:1px solid var(--line);color:var(--nut)}
-@media(pointer:coarse){kbd{display:none}}
+@media(pointer:coarse),(max-width:759px){kbd{display:none!important}}
 i{display:inline-block;height:7px;width:7px;border-radius:50%}
 i.on{display:none}
 
@@ -97,7 +97,7 @@ header:before,#tabs:before,#observerBar:before{content:'';position:absolute;inse
 [data-leaf=page] #closeLeaf{display:inline-flex}
 [data-leaf=page] #body{padding-top:62px}
 .openStudio #panel #body,.openStudio #panel #chatForm,.openStudio #closeLeaf,.openStudio #grip{display:none!important}
-.openStudio #panel{min-height:1px}
+.openStudio #panel{visibility:hidden}.openStudio #tabs{visibility:visible}
 /* Paper. The same components, printed. */
 [data-leaf=page] #panel,#week,#past,#plan,#signals,#audience,#share,#humanDoor,.handoff{
  --paper:var(--print);--ink:#fbf2e2;--nut:var(--wine);--muted:#65443f;--sage:var(--wine);--line:#2b0d1838;--field:#fffaf0;--act:var(--wine);--acts:#fff3e0;--brass:var(--wine);color:var(--print);color-scheme:light}
@@ -107,7 +107,7 @@ header:before,#tabs:before,#observerBar:before{content:'';position:absolute;inse
 .quiet header:before{transform:translateY(-101%)}
 .quiet :is(#tabs,#observerBar):before{transform:translateY(101%)}
 @media(prefers-reduced-motion:no-preference){
- header>*,#tabs button,#contextButtons,#observerBar>*,.lensButtons,#lensStats,#signs,.nameplate,#card,#light,#body,#reach,#hail{transition:opacity .22s ease-out,color .15s}
+ header>*,#tabs button,#contextButtons,#observerBar>*,.lensButtons,#lensStats,#signs,.nameplate,#card,#light,#body,#reach,#hail{transition:opacity .22s ease-out}
  .quiet :is(header>*,#tabs button,#contextButtons,#observerBar>*,.lensButtons,#lensStats,#signs,.nameplate,#card,#light,#body){transition-duration:.9s}
  header:before,#tabs:before,#observerBar:before{transition:transform .34s cubic-bezier(.2,.75,.25,1)}
  .quiet :is(header,#tabs,#observerBar):before{transition-duration:1s}
@@ -189,6 +189,8 @@ textarea.prompt{font:500 14px/1.6 Manrope,sans-serif;min-height:142px;margin-top
 [data-leaf=slip] .ensemble{justify-content:flex-end}
 [data-leaf=slip] .action{margin-top:8px;min-height:50px;font-size:20px}
 [data-leaf=slip] :is(.clubRow,.minor){min-height:44px}
+[data-leaf=slip] :is(.localDescription,.lookAround,.mySurroundings>.sceneHead){display:none}
+[data-leaf=slip] :is(.mySurroundings,.practice){padding:4px 0 0;min-width:270px}
 [data-leaf=slip] .clubRow{border:0;padding:6px 0}
 .sceneHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px}
 #body .sceneHead :is(h2,h3,.small){margin:0}
@@ -340,6 +342,8 @@ body:has(#arrival:not([hidden])) #alert{visibility:hidden}
 dialog{max-width:min(430px,92vw);max-height:90dvh;overflow:auto;padding:30px 32px 32px;border:0;background:var(--sheet);color:var(--print)}
 dialog::backdrop{background:#150a0ed9}
 dialog h2{margin-right:70px}
+.planTitle button{flex:none}
+#changes{padding-bottom:4px}
 .planTitle{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 :is(#closeHuman,#closeWeek,#closePast,.planTitle button){color:var(--wine)}
 #closeHuman{position:absolute;top:20px;right:26px}
@@ -486,9 +490,9 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
  #contextButtons{position:static;height:auto;gap:8px;margin-top:8px}
  #contextButtons button{background:var(--mount);padding:0 14px;font-size:14px}
  #contextButtons .stepper button{width:44px;padding:0;margin:0}
- #contextButtons:has(#viewpoint:not([hidden])) .stepper,[data-leaf=page] #contextButtons{display:none}
+ #contextButtons:has(#viewpoint:not([hidden])) .stepper,[data-leaf=page] #contextButtons:not(:has(#watch.replaying)){display:none}
  #contextButtons #followLive span{max-width:150px}
- .driving #contextButtons{position:fixed;top:calc(var(--top) + 10px);right:var(--pad);margin:0}
+ .driving #contextButtons{position:fixed;inset:calc(var(--top) + 10px) var(--pad) auto auto;margin:0}
  .driving #subtitle{white-space:normal}
  #tabs{position:relative;inset:auto;flex:none;order:3;justify-content:space-between;gap:0;padding-inline:var(--pad)}
  #tabs button{height:60px;font-size:clamp(16px,4.5vw,19px)}

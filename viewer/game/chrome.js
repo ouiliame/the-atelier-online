@@ -59,7 +59,7 @@ export function keys(map){
 }
 
 // Names painted over the room. The scene supplies projected positions, and
-// this only writes a transform. Overlapping names give way to people.
+// this only writes a transform. A sign gives way to a name or a face.
 export function signs({root,places,choose,read}){
  const nodes=new Map(),note=document.createElement('button')
  note.id='note';note.hidden=true;note.onclick=()=>read(note.dataset.place);root.append(note)
@@ -76,7 +76,7 @@ export function signs({root,places,choose,read}){
   const half=n.half||60
   let hide=!visible||x<half+8||x>innerWidth-limits.right-half-8||y<limits.top||y>innerHeight-limits.bottom
   if(!hide)for(const q of nodes.values())if(q!==n&&!q.hidden&&Math.abs(q.y-y)<44&&Math.abs(q.x-x)<half+(q.half||60)){hide=true;break}
-  if(!hide)for(const q of taken)if(Math.abs(q.y-y)<46&&Math.abs(q.x-x)<half+q.w/2){hide=true;break}
+  if(!hide)for(const q of taken)if(y>q.y-46&&y<q.y+130&&Math.abs(q.x-x)<half+q.w/2){hide=true;break}
   if(n.hidden!==hide){
    n.hidden=hide
    if(!hide&&!n.half)n.half=n.offsetWidth/2

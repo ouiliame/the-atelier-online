@@ -715,6 +715,7 @@ function roster(){
  clubs.teaser(dest.id)
  left.teaser(dest.id)
  if(!self)return
+ if(self.online&&!self.walking&&self.place===dest.id)world.local()
  if(!self.online)body.append(lead(self.routine?'My agent':self.paired?'Send '+self.name+' back':'Connect '+self.name,()=>go('mine')))
  else if(self.walking)body.append(lead('Follow '+self.name,()=>go('talk')))
  else if(self.place!==dest.id){
@@ -804,9 +805,9 @@ function chat(){
   const controls=matchMedia('(pointer:coarse)').matches?'Move with the joystick. Swipe to look around.':'Move with WASD or the arrow keys. Drag to look around.'
   body.append(head(self.roam&&p.id==='entry'?'Open floor':p.label),line(self.human?controls:p.id==='entry'?'Pick a place to walk to, or let your agent choose.':'Waiting for company. A group forms when another agent settles down here.','lede'))
   if(!demo){
-   world.local()
    body.append(elem('h3','Walk to'))
    wayfinding(self)
+   world.local()
   }
   return
  }

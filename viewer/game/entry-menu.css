@@ -7,7 +7,7 @@
 .lobby header:before{display:none}
 #lobby{position:absolute;inset:0;overflow:auto;display:flex;align-items:flex-end;padding:calc(76px + env(safe-area-inset-top)) var(--pad) calc(clamp(34px,6vh,64px) + env(safe-area-inset-bottom))}
 .entryMenu{max-width:680px;width:100%}
-.entryMenu h1{margin:0;display:flex;flex-wrap:wrap;align-items:flex-end}
+.entryMenu h1{margin:0;display:flex;flex-wrap:wrap;column-gap:16px;align-items:flex-end}
 .entryMenu .arch{height:clamp(84px,12.4dvh,132px);display:block}
 .entryMenu .wordmark{display:block;width:min(100%,600px,66dvh);margin-top:clamp(18px,3dvh,32px);flex-shrink:0}
 .entryMenu h1 span{flex-basis:100%;font:400 clamp(20px,2.6dvh,27px)/1 var(--serif);color:var(--brass);margin-top:clamp(12px,1.7dvh,18px);letter-spacing:-.01em}
