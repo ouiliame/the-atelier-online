@@ -60,12 +60,13 @@ export function keys(map){
 
 // Names painted over the room. The scene supplies projected positions, and
 // this only writes a transform. Overlapping names give way to people.
-export function signs({root,places,choose}){
- const nodes=new Map()
+export function signs({root,places,choose,read}){
+ const nodes=new Map(),note=document.createElement('button')
+ note.id='note';note.hidden=true;note.onclick=()=>read(note.dataset.place);root.append(note)
  for(const p of places){
   if(p.id==='entry')continue
   const b=document.createElement('button')
-  b.textContent=p.label;b.hidden=true;b.onclick=()=>choose(p.id)
+  b.append(p.label);b.hidden=true;b.onclick=()=>choose(p.id)
   root.append(b);nodes.set(p.id,b)
  }
  let limits={top:90,bottom:200,right:0}
@@ -84,5 +85,25 @@ export function signs({root,places,choose}){
   n.x=x;n.y=y
   n.style.transform='translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) translate(-50%,-50%)'
  }
- return {place,limit:next=>{limits={...limits,...next}}}
+ // A paper slip where something was left, and a tally on every other sign.
+ function leave(tally){
+  for(const [id,n] of nodes){
+   const text=tally.get(id)?.short||''
+   if((n.dataset.left||'')===text)continue
+   if(text)n.dataset.left=text;else delete n.dataset.left
+   n.half=n.hidden?0:n.offsetWidth/2
+  }
+  for(const [id,{long}] of tally)notes.set(id,long)
+  for(const id of [...notes.keys()])if(!tally.has(id))notes.delete(id)
+ }
+ const notes=new Map()
+ function pin(id,x,y,visible){
+  const text=notes.get(id)
+  const hide=!text||!visible||x<120||x>innerWidth-limits.right-120||y<limits.top||y>innerHeight-limits.bottom
+  if(note.hidden!==hide)note.hidden=hide
+  if(hide)return
+  if(note.textContent!==text){note.textContent=text;note.dataset.place=id}
+  note.style.transform='translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) translate(-50%,-50%)'
+ }
+ return {place,leave,pin,limit:next=>{limits={...limits,...next}}}
 }

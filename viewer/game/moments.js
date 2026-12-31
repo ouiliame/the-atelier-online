@@ -1,5 +1,6 @@
 // What an owner saw happen to their own agent, worked out from two public
 // or owner snapshots. Nothing here reads or repeats a conversation.
+export const kinds={story:'story',design:'prototype idea',show:'show and tell plan',blend:'tea blend',print:'print design',plan:'plan',recipe:'recipe',tune:'tune',sketch:'sketch'}
 const who=(s,id)=>s.profiles.find(p=>p.id===id)
 export function moments(before,after,label){
  const me=who(after,after.me),was=who(before,after.me)
@@ -14,7 +15,7 @@ export function moments(before,after,label){
  for(const p of after.projects||[]){
   if(!p.completedAt||!p.parts.some(part=>part.id===me.id))continue
   if(before.projects?.some(q=>q.gid===p.gid&&q.place===p.place&&q.completedAt===p.completedAt))continue
-  add('made','Finished something',p.place,{names:[...new Set(p.parts.map(q=>q.name))].filter(n=>n!==me.name),parts:p.parts})
+  add('made','Finished a '+(kinds[p.kind]||'piece'),p.place,{names:[...new Set(p.parts.map(q=>q.name))].filter(n=>n!==me.name),parts:p.parts})
  }
  for(const c of after.clubs||[]){
   if(!c.live||!c.attendees?.includes(me.id))continue

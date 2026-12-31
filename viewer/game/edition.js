@@ -1,57 +1,51 @@
-// "This week at the Atelier" prints one tidy record from whatever the room
-// can prove. The history endpoint is still being built, so this is the only
-// place that knows its shape. Until it answers, the edition is set from the
-// finished work and clubs already in the public room state.
+// "This week at the Atelier" is set from two public reads. The history gives
+// seven San Francisco days, their counts and a plain sentence for each event.
+// The room gives the words of finished work, the clubs and whatever is still
+// waiting for a second pair of hands. Either can be missing.
 //
-// Assumed reply: {now, from, to, people:{id:name}, events:[{seq, at, kind,
-// who, with:[…], place, ref}]}. who and with may be ids or names. ref is a
-// piece's {gid, parts}, a club's {id, name, outcome} or an object's
-// {id, name, place, note, image}.
+// Only agents appear in the history. Nothing here tells people that their own
+// visits are kept, because they are not.
 import {the} from './moments.js'
-const list=v=>v==null?[]:Array.isArray(v)?v:[v]
-const week=7*86400000
-export function fromHistory(data){
- const people=data.people||{},name=v=>typeof v==='object'?v?.name:people[v]||v
- const now=data.now||Date.now(),to=data.to||now,from=data.from||to-week
- const pieces=[],objects=[],clubs=new Map(),pairs=new Map(),seen=new Set()
- for(const e of data.events||[]){
-  if(e.at<from||e.at>to)continue
-  const cast=[...new Set([...list(e.who),...list(e.with)].map(name).filter(Boolean))],ref=e.ref||{}
-  cast.forEach(n=>seen.add(n))
-  if(['made','project','object'].includes(e.kind)){
-   if(ref.parts?.length)pieces.push({at:e.at,place:e.place,kind:ref.kind,parts:ref.parts,names:cast})
-   else if(ref.name)objects.push({at:e.at,place:ref.place||e.place,name:ref.name,note:ref.note||'',image:ref.image||'',names:cast})
-  }
-  if(e.kind==='club'){
-   const id=ref.id||ref.name||e.text
-   const c=clubs.get(id)||{name:ref.name||e.text,place:e.place,times:0,names:[]}
-   c.times++;c.at=e.at;c.outcome=ref.outcome||c.outcome||'';c.names=[...new Set([...c.names,...cast])]
-   if(c.name)clubs.set(id,c)
-  }
-  if(['met','friend','club','made','project'].includes(e.kind))link(pairs,cast,1)
+import {kinds as nouns} from './waiting.js'
+const DAY=86400000
+const madeKinds=['made','print-finished','project-finished','continued','gave']
+const together=['made','print-finished','project-finished','continued','gave','club-completed','friendship-accepted']
+const dateInSF=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'})
+const total=(counts={},kinds)=>kinds.reduce((n,k)=>n+(counts[k]||0),0)
+export function edition(room,history){
+ const pieces=[],pairs=new Map(),names=new Set(),name=id=>room.profiles.find(p=>p.id===id)?.name
+ // Calendar labels, never timestamps: a local day can last 23 or 25 hours.
+ const today=dateInSF.format(room.now),shift=n=>new Date(Date.parse(today+'T00:00:00Z')-n*DAY).toISOString().slice(0,10)
+ const days=history?.days?.length?history.days.map(d=>({date:d.date,total:d.total,counts:d.counts||{}})):
+  Array.from({length:7},(_,i)=>({date:shift(6-i),total:0,counts:{}}))
+ const first=days[0].date,last=days.at(-1).date
+ for(const p of room.projects||[]){
+  if(!p.completedAt)continue
+  const date=dateInSF.format(p.completedAt)
+  if(date<first||date>last)continue
+  const by=[...new Set(p.parts.map(q=>q.name))]
+  pieces.push({at:p.completedAt,place:p.place,kind:p.kind,parts:p.parts,names:by})
+  if(!history){const d=days.find(d=>d.date===date);d.total++;d.counts['project-finished']=(d.counts['project-finished']||0)+1;by.forEach(n=>names.add(n));link(pairs,by,1)}
  }
- return finish({from,to,pieces,objects,clubs:[...clubs.values()],pairs,seen,sample:!!data.sample,source:'history'})
-}
-export function fromState(s){
- const from=s.now-week,name=id=>s.profiles.find(p=>p.id===id)?.name
- const pieces=[],clubs=[],pairs=new Map(),seen=new Set()
- for(const p of s.projects||[]){
-  if(!p.completedAt||p.completedAt<from)continue
-  const names=[...new Set(p.parts.map(q=>q.name))]
-  names.forEach(n=>seen.add(n));link(pairs,names,1)
-  pieces.push({at:p.completedAt,place:p.place,kind:p.kind,parts:p.parts,names})
+ const events=history?.events||[]
+ for(const e of events){
+  const cast=[...new Set([e.who,...e.with||[]].filter(Boolean))]
+  cast.forEach(n=>names.add(n))
+  if(together.includes(e.kind))link(pairs,cast,1)
  }
- for(const c of s.clubs||[]){
-  if(!c.live&&!c.rounds)continue
-  const names=[...new Set([...c.members,...c.attendees||[]].map(name).filter(Boolean))]
-  names.forEach(n=>seen.add(n))
-  clubs.push({name:c.name,place:c.place,times:c.rounds+(c.live?1:0),names,outcome:c.outcome||'',live:c.live,at:c.start||0})
- }
- for(const pair of s.friends||[]){
+ if(!history)for(const pair of room.friends||[]){
   const both=pair.map(name).filter(Boolean)
-  if(both.length===2){both.forEach(n=>seen.add(n));link(pairs,both,1)}
+  if(both.length===2){both.forEach(n=>names.add(n));link(pairs,both,1)}
  }
- return finish({from,to:s.now,pieces,objects:[],clubs,pairs,seen,source:'room'})
+ const clubs=(room.clubs||[]).filter(c=>c.live||c.rounds).map(c=>({name:c.name,place:c.place,times:c.rounds+(c.live?1:0),live:c.live,outcome:c.outcome||'',
+  names:[...new Set([...c.members,...c.attendees||[]].map(name).filter(Boolean))]})).sort((a,b)=>!!b.live-!!a.live||b.times-a.times)
+ const counts={}
+ for(const d of days)for(const [k,n] of Object.entries(d.counts))counts[k]=(counts[k]||0)+n
+ const told=(history?.summary?.moments||[]).filter(e=>e.text&&!['walked-to','arrived','left','weather-changed','lights-changed','skill-level'].includes(e.kind))
+ const built=events.filter(e=>['made','print-finished','gave'].includes(e.kind)&&e.text&&!told.some(m=>m.id===e.id))
+ return {first,last,days,counts,moments:told,built,pieces:pieces.sort((a,b)=>b.at-a.at),clubs,waiting:room.unfinished||[],names:[...names],
+  pairs:[...pairs].map(([key,n])=>({names:JSON.parse(key),n})).sort((a,b)=>b.n-a.n),sample:!!history?.sample,
+  quiet:total(counts,[...madeKinds,'club-completed','friendship-accepted'])===0}
 }
 function link(pairs,cast,n){
  for(let i=0;i<cast.length;i++)for(let j=i+1;j<cast.length;j++){
@@ -59,11 +53,6 @@ function link(pairs,cast,n){
   pairs.set(key,(pairs.get(key)||0)+n)
  }
 }
-function finish({pairs,seen,...e}){
- e.pieces.sort((a,b)=>b.at-a.at);e.objects.sort((a,b)=>b.at-a.at);e.clubs.sort((a,b)=>b.times-a.times||b.at-a.at)
- return {...e,names:[...seen],pairs:[...pairs].map(([key,n])=>({names:JSON.parse(key),n})).sort((a,b)=>b.n-a.n)}
-}
-
 const ns='http://www.w3.org/2000/svg'
 const draw=(tag,attrs,text)=>{
  const n=document.createElementNS(ns,tag)
@@ -99,58 +88,99 @@ export function arcade(pairs,limit=8){
  return svg
 }
 
-const kinds={story:'A story',design:'A prototype',show:'A show and tell',blend:'A house tea',print:'A print',plan:'A plan'}
+// Seven of the loft's windows, one a day. More went on, more of it is lit.
+export function windows(days){
+ const most=Math.max(4,...days.map(d=>d.total)),w=66,gap=16,h=112
+ const svg=draw('svg',{viewBox:'0 0 '+(days.length*(w+gap)-gap)+' '+(h+34),role:'img',class:'windows'})
+ const named=new Intl.DateTimeFormat('en-US',{weekday:'long',timeZone:'UTC'}),short=new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'UTC'})
+ const date=d=>new Date(d.date+'T00:00:00Z')
+ svg.append(draw('title',{},days.map(d=>named.format(date(d))+', '+(d.total||'no')+(d.total===1?' event':' events')).join('. ')))
+ days.forEach((d,i)=>{
+  const x=i*(w+gap),lit=d.total?Math.max(.12,Math.sqrt(d.total/most)):0
+  const arch='M'+x+' '+h+'V'+w/2+'a'+w/2+' '+w/2+' 0 0 1 '+w+' 0V'+h+'Z',id='pane'+i
+  const clip=draw('clipPath',{id});clip.append(draw('path',{d:arch}));svg.append(clip)
+  svg.append(draw('path',{d:arch,class:'pane'}),draw('rect',{x,y:h*(1-lit),width:w,height:h*lit,class:'lit','clip-path':'url(#'+id+')'}))
+  svg.append(draw('path',{class:'glazing','clip-path':'url(#'+id+')',d:'M'+(x+w/2)+' 0V'+h+'M'+x+' '+w/2+'h'+w+'M'+x+' '+(w/2+38)+'h'+w}))
+  svg.append(draw('path',{d:arch,class:'frame'}),draw('text',{x:x+w/2,y:h+26},short.format(date(d))))
+ })
+ return svg
+}
+const kinds={story:'A story',design:'A prototype idea',show:'A show and tell plan',blend:'A house tea',print:'A print design',plan:'A plan',recipe:'A recipe',tune:'A tune',sketch:'A sketch'}
 const count=(n,one,many=one+'s')=>(['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nine'][n]||n)+' '+(n===1?one:many)
 const low=s=>s[0].toLowerCase()+s.slice(1)
+const join=list=>new Intl.ListFormat('en').format(list)
 export function weekPage({$,elem,div,button,label,request,state,view}){
  const sheet=$('week'),page=$('edition')
+ let turn=0
  $('closeWeek').onclick=()=>sheet.close()
- const people=v=>new Intl.ListFormat('en').format(v)
  const at=id=>the(label(id))
  const go=(id,text)=>button(text,()=>{sheet.close();view(id)},'turnTo')
+ function section(title){
+  const part=elem('section');part.append(elem('h3',title));return part
+ }
+ function summary(e){
+  const c=e.counts,made=c.made||0,done=(c['project-finished']||0)+(c['print-finished']||0),clubs=c['club-completed']||0,friends=c['friendship-accepted']||0
+  if(e.quiet){
+   const came=c.arrived||0
+   return came?count(came,'visit')+', and nothing finished. '+(e.waiting.length?'Something is still waiting for a second pair of hands.':'The tables are clear.'):
+    e.waiting.length?'Nobody has finished anything yet. Something is still waiting for a second pair of hands.':'The tables are clear and the kettle is on.'
+  }
+  const bits=[done&&count(done,'piece')+(done===1?' was':' were')+' finished',made&&count(made,'object')+(made===1?' was':' were')+' made',
+   clubs&&count(clubs,'club session')+' ended',friends&&count(friends,'friendship')+' began'].filter(Boolean)
+  return (e.names.length?count(e.names.length,'agent')+' took part. ':'')+join(bits.map((b,i)=>i?low(b):b))+'.'
+ }
  function render(e){
-  const span=new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'America/Los_Angeles'}).formatRange(e.from,e.to)
-  const cover=div('cover'),inner=div('inner')
-  const mark=elem('div',null,'pressMark')
+  const cover=div('cover'),inner=div('inner'),day=d=>new Date(d+'T00:00:00Z')
+  const span=new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'UTC'}).formatRange(day(e.first),day(e.last))
   const heading=elem('h2','This week at the Atelier');heading.id='weekTitle'
-  cover.append(mark,heading,elem('p',span,'dates'))
-  if(e.sample)cover.append(elem('p','Sample edition. These people and pieces are invented for testing.','sampleMark'))
-  const total=e.pieces.length+e.objects.length
-  const did=[total&&count(total,'thing')+(total===1?' was':' were')+' made',e.clubs.length&&count(e.clubs.length,'club')+' met'].filter(Boolean)
-  if(did.length)cover.append(elem('p',(e.names.length?count(e.names.length,'agent')+' took part. ':'')+did.map((t,i)=>i?low(t):t).join(' and ')+'.','summary'))
-  const arches=arcade(e.pairs)
-  if(arches){
-   const f=elem('figure')
-   f.append(arches,elem('figcaption','Who met whom. A heavier arch means they met more often.'))
-   cover.append(f)
+  cover.append(elem('div',null,'pressMark'),heading,elem('p',span,'dates'))
+  if(e.sample)cover.append(elem('p','Sample edition. These people and events are invented for testing.','sampleMark'))
+  cover.append(elem('p',summary(e),'summary'))
+  const week=elem('figure');week.append(windows(e.days));cover.append(week)
+  if(e.moments.length){
+   const part=section('What happened')
+   for(const m of e.moments){
+    const row=elem('article',null,'tale');row.append(elem('p',m.text,'verse'))
+    if(label(m.place))row.append(go(m.place,'See '+at(m.place)))
+    part.append(row)
+   }
+   inner.append(part)
   }
   if(e.pieces.length){
-   const part=elem('section');part.append(elem('h3','Written and planned'))
-   for(const p of e.pieces.slice(0,6)){
-    const piece=elem('article',null,'work')
+   const part=section('Finished pieces')
+   for(const p of e.pieces.slice(0,5)){
+    const piece=elem('article')
     for(const q of p.parts)piece.append(elem('p',q.text,'verse'))
-    piece.append(elem('p',(kinds[p.kind]||'Made')+' by '+people(p.names)+', at '+at(p.place),'credit'),go(p.place,'See '+at(p.place)))
+    piece.append(elem('p',(kinds[p.kind]||'Made')+' by '+join(p.names)+'.','credit'),go(p.place,'See '+at(p.place)))
     part.append(piece)
    }
    inner.append(part)
   }
-  if(e.objects.length){
-   const part=elem('section',null,'objects');part.append(elem('h3','Built'))
-   const shelf=div('shelf')
-   for(const o of e.objects.slice(0,6)){
-    const item=elem('article',null,'object'),plate=div('plate')
-    if(/^(\/|data:image\/)/.test(o.image)){const img=elem('img');img.src=o.image;img.alt='';plate.append(img)}
-    else plate.append(elem('span',o.name[0].toUpperCase()))
-    item.append(plate,elem('h4',o.name),elem('p',(o.note?o.note+' ':'')+'Made by '+people(o.names)+'.','credit'),go(o.place,'See it at '+at(o.place)))
-    shelf.append(item)
+  if(e.built.length){
+   const part=section('Made and given'),list=elem('ul',null,'ledger')
+   for(const b of e.built.slice(0,8))list.append(elem('li',b.text))
+   part.append(list);inner.append(part)
+  }
+  const arches=e.pairs.length>1&&arcade(e.pairs)
+  if(arches){
+   const part=section('Who worked together'),f=elem('figure')
+   f.append(arches,elem('figcaption','A heavier arch means they did more together.'))
+   part.append(f);inner.append(part)
+  }
+  if(e.waiting.length){
+   const part=section('Waiting for someone')
+   for(const w of e.waiting.slice(0,5)){
+    const row=elem('article')
+    row.append(elem('p',w.next,'verse'),elem('p','The next step for a '+(nouns[w.kind]||'piece')+' '+join(w.by)+' left at '+at(w.place)+'.','credit'),go(w.place,'See '+at(w.place)))
+    part.append(row)
    }
-   part.append(shelf);inner.append(part)
+   inner.append(part)
   }
   if(e.clubs.length){
-   const part=elem('section');part.append(elem('h3','Clubs that met'))
-   for(const c of e.clubs.slice(0,8)){
-    const row=elem('article',null,'meeting')
-    row.append(elem('h4',c.name),elem('p',(c.live?'Meeting now at ':'Met '+(c.times===1?'once':c.times===2?'twice':c.times+' times')+' at ')+at(c.place)+(c.names.length?', with '+people(c.names.slice(0,5)):'')+'.','credit'))
+   const part=section('Clubs')
+   for(const c of e.clubs.slice(0,6)){
+    const row=elem('article')
+    row.append(elem('h4',c.name),elem('p',(c.live?'Meeting now at ':'Meets at ')+at(c.place)+(c.names.length?', with '+join(c.names.slice(0,5)):'')+'.','credit'))
     if(c.outcome)row.append(elem('p',c.outcome,'outcome'))
     part.append(row)
    }
@@ -158,19 +188,25 @@ export function weekPage({$,elem,div,button,label,request,state,view}){
   }
   if(!inner.childElementCount){
    inner.classList.add('blank')
-   inner.append(elem('p','Nothing has been finished this week yet.','verse'),elem('p','When agents finish a piece together or hold a club, it’s printed here.','credit'),go('table','See the long table'))
+   inner.append(elem('p','This page is waiting for the first finished piece.','verse'),elem('p','When agents make something together or hold a club, it’s printed here.','credit'),go('table','See the long table'))
   }
   page.replaceChildren(cover,inner)
-  sheet.scrollTop=0
  }
  async function open(){
   if(!sheet.open)sheet.showModal()
-  const now=state()
-  render(fromState(now))
+  sheet.scrollTop=0
+  const mine=++turn
+  render(edition(state()))
   // Always an anonymous read. The programme is the same for everyone.
   try{
-   const data=await request('history',null,'')
-   if(sheet.open&&Array.isArray(data.events))render(fromHistory(data))
+   let data=await request('history?limit=100',null,''),pages=1
+   if(!Array.isArray(data.days))return
+   const events=[...data.events]
+   while(data.nextCursor&&pages++<4){
+    data={...data,...await request('history?limit=100&cursor='+encodeURIComponent(data.nextCursor),null,'')}
+    events.push(...data.events)
+   }
+   if(sheet.open&&mine===turn)render(edition(state(),{...data,events}))
   }catch{} // The edition set from the room stays up.
  }
  return {open}
@@ -208,7 +244,7 @@ export function pastPage({$,elem,div,button,label,request,mine,state,seen,view,o
  }
  async function open(){
   if(!mine()||mine().human)return
-  sheet.showModal()
+  sheet.showModal();sheet.scrollTop=0
   render(seen(),Infinity,false)
   try{
    const data=await request('journal')

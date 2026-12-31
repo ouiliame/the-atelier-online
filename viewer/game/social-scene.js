@@ -374,11 +374,13 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign}={})
    anchor(id,x,y,show)
   }
   // Name the other places where they stand. The page writes a transform.
+  // The current place gets its own point at table height, for a note there.
   if(sign)for(const p of byId.values()){
-   point.set(p.x,2.12,p.z)
-   const show=p.id!==place&&range(point,camera.position)>3.4&&lens.visible(point)
+   const here=p.id===place
+   point.set(p.x,here?1.02:2.12,p.z)
+   const show=(here||range(point,camera.position)>3.4)&&lens.visible(point)
    point.project(camera)
-   sign(p.id,(1+point.x)*width/2,(1-point.y)*height/2,show&&point.z>0&&point.z<1)
+   sign(p.id,(1+point.x)*width/2,(1-point.y)*height/2,show&&point.z>0&&point.z<1,here)
   }
  }
  raf=requestAnimationFrame(frame)

@@ -43,9 +43,13 @@
  @keyframes portraitBlink{0%,39%,42%,100%{transform:scaleY(1)}40.5%{transform:scaleY(.01)}}
  #lensProgress i{transition:transform .21s linear}
 }
-/* Left alone, the picture keeps the name and the caption, small. */
+/* Left alone, the picture keeps only what is said. */
 .lensText>*,#lensPortrait{transition:opacity .4s}
-.quiet:not(.titled) .lensText>:not(#lensAction),.quiet:not(.titled).watching #light{opacity:0}
+.quiet:not(.titled) .lensText>*,.quiet:not(.titled) #lensCaption:not(.speech),.quiet:not(.titled).watching #light{opacity:0}
+@media(min-width:1180px){
+ #lens{grid-template-columns:minmax(0,31%) 1fr}
+ #lensCaption{position:absolute;left:52%;bottom:0;transform:translateX(-50%);max-width:min(560px,38vw)}
+}
 @media(max-width:1039px){#lens{gap:12px 20px}}
 @media(max-width:759px){
  .watching #light{background:linear-gradient(0deg,#150a0ef2,#150a0eb3 24%,#150a0e66 38%,transparent 54%)}

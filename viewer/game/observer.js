@@ -7,7 +7,8 @@ import {floorMap} from './town-map.js'
 import {byPlace,near} from './town.js'
 import {avatarStyles} from './avatar.js'
 import {during} from './world-ui.js'
-import {chrome} from './chrome.js'
+import {chrome,keys} from './chrome.js'
+import {weekPage} from './edition.js'
 
 const $=id=>document.getElementById(id)
 function elem(tag,text,cls){
@@ -32,6 +33,17 @@ export function startObserver(){
  const map=floorMap($('plan'),changePlace)
  const studio=signals({$,elem,div,changePlace})
  let state,scene,stamp=0,shot={place:'',id:''},auto=true,eyes=false,connected=false,quiet=false,timer,busy=false,timeout
+ let room
+ const button=(text,run,cls)=>{const n=elem('button',text,cls);n.type='button';n.onclick=run;return n}
+ const week=weekPage({$,elem,div,button,label:id=>byPlace.get(id)?.label,view:id=>changePlace(id),state:()=>room,
+  // The same anonymous public read as the floor. Never a key or a cookie.
+  request:async path=>{
+   const r=await fetch('/api/rooms/atelier/'+path,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(9000)})
+   if(!r.ok)throw Error('Unavailable')
+   return r.json()
+  }})
+ $('thisWeek').onclick=()=>{if(room)week.open()}
+ keys({m:()=>{map.open();return true},p:()=>{$('thisWeek').click();return true}})
  const mount=chrome({hold:()=>quiet,delay:3600})
  const clock=()=>state?state.now+performance.now()-stamp:Date.now()
  const cast=()=>state?.profiles||[]
@@ -197,6 +209,7 @@ export function startObserver(){
    if(!r.ok)throw Error('Disconnected')
    const data=await r.json()
    if(data.me||!Array.isArray(data.profiles))throw Error('Expected public view')
+   room=data
    const had=state,empty=!cast().length
    state={now:data.now,environment:data.environment,profiles:data.profiles.filter(p=>p.online&&byPlace.has(p.place)),
     projects:(data.projects||[]).filter(p=>p.completedAt),clubs:data.clubs||[]}
