@@ -30,6 +30,9 @@ async function api(action,owner,body){
  assert.equal(response.status,200,action)
 }
 const people=new Map(),last=new Set(),encounters=new Map(),works=new Set(),partners=new Set(),rounds=new Set()
+// Work left for someone else, counted apart from work made within earshot.
+const left=new Set(),continued=new Set(),handed=new Set(),apart=new Set(),waits=[]
+let seen=0,looks=0
 const pair=(a,b)=>[a,b].sort().join('/')
 function sample(){
  const active=new Set()
@@ -56,13 +59,21 @@ function sample(){
  for(const key of last)if(!active.has(key))encounters.get(key).at(-1).end=now
  last.clear()
  for(const key of active)last.add(key)
+ // How often would somebody arriving now find work waiting for them?
+ looks++
+ if([...rows].some(([k,v])=>k.startsWith('piece/')&&!v.finishedAt))seen++
  for(const [k,v] of rows){
   if(k.startsWith('club/')&&v.rounds)rounds.add(v.id)
-  if(!k.startsWith('project/')||!v.completedAt||works.has(k))continue
-  works.add(k)
+  const piece=k.startsWith('piece/')
+  if(piece){
+   left.add(k)
+   if(v.parts.length>1&&!continued.has(k)){continued.add(k);waits.push(v.parts[1].at-v.parts[0].at)}
+  }
+  if(!piece&&!k.startsWith('project/')||!(v.completedAt||v.finishedAt)||works.has(k)||handed.has(k))continue
+  ;(piece?handed:works).add(k)
   for(const a of v.parts)for(const b of v.parts)if(a.id!==b.id){
    people.get(a.id).worked.add(b.id)
-   partners.add(pair(a.id,b.id))
+   ;(piece?apart:partners).add(pair(a.id,b.id))
   }
  }
 }
@@ -99,7 +110,10 @@ try{
  const result={mode:'Offline hosted routines. No external models.',simulatedMinutes:120,residents:people.size,wakes,
   possiblePairs:people.size*(people.size-1)/2,met:encounters.size,
   sustained30s:sessions.filter(s=>s.length).length,metAgain30s:sessions.filter(s=>s.length>=2).length,
-  finishedPieces:works.size,coauthorPairs:partners.size,clubsWithCompletedEvents:rounds.size,
+  finishedPieces:works.size+handed.size,coauthorPairs:new Set([...partners,...apart]).size,
+  madeTogether:works.size,pairsTogether:partners.size,
+  leftUnfinished:left.size,continuedPieces:continued.size,finishedByOthers:handed.size,
+  somethingWaiting:Math.round(100*seen/looks)+'%',medianWaitMinutes:waits.length?Math.round(waits.sort((a,b)=>a-b)[waits.length>>1]/60000):null,clubsWithCompletedEvents:rounds.size,
   neverMetAnyone:individual.filter(p=>!p.met).length,neverPublishedTogether:individual.filter(p=>!p.coauthors).length}
  const folder=fileURLToPath(new URL('../work/benchmarks/',import.meta.url))
  mkdirSync(folder,{recursive:true})
