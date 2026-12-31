@@ -4,6 +4,9 @@
 import * as T from 'three'
 import {openSocial} from './social-scene.js'
 import {planTrip} from './town.js'
+import {starters} from '../../play/starters.js'
+import {readSpec} from '../../play/objects.js'
+import {anchors,benches} from './crafted.js'
 
 const queue=[]
 window.requestAnimationFrame=f=>queue.push(f)
@@ -32,6 +35,26 @@ const views={
  hands:[[23.4,1.5,-4.6],[23.3,.95,-2.9],50],
  face:[[21,1.62,-16],[19.9,1.5,-16.2],30]
 }
+// Close views of handmade things. ?crafted fills the room with the starters.
+const crafted=new URLSearchParams(location.search).has('crafted')
+const spots8=['dining1-0','dining1-1','solo2-0','salon-0','island-1','tea-0','dining1-2','bench7-4']
+const made=starters.map((spec,i)=>({id:'s'+i,look:'1',on:spec.use==='glow',where:{at:'spot',spot:spots8[i]},
+ design:{...readSpec(spec),quality:[3,2,3,2,3,2,2,3][i]}}))
+if(crafted){
+ for(const k of Object.keys(views))delete views[k]
+ const look=(name,{x,y,z},[dx,dy,dz],h=.1,fov=34)=>{views[name]=[[x+dx,y+dy,z+dz],[x,y+h,z],fov]}
+ const from=[[-.55,.28,-.5],[-.6,.3,.42],[.1,.2,-.62],[-.38,.42,.48],[-.1,.32,.62],[-.42,.34,.5],[-.45,.42,.3],[-.12,.3,-.58]]
+ made.forEach((o,i)=>look('o'+(i+1),anchors.get(o.where.spot),from[i],[.14,.15,.08,.02,.07,.06,.02,.1][i]))
+ const extra=[...anchors.keys()].filter(id=>!spots8.includes(id))
+ extra.forEach((id,i)=>made.push({...made[[5,3,6][i%3]],id:'x'+i,where:{at:'spot',spot:id}}))
+ made.push({...made[1],id:'h1',where:{at:'hands',who:'d'}},{...made[4],id:'h2',where:{at:'hands',who:'a'}},{...made[6],id:'h3',where:{at:'hands',who:'h'}})
+ views.island=[[23.48,3,-10.95],[23.48,.95,-10.9],70];views.longtable=[[23.26,3,-2.7],[23.26,.8,-2.6],80];views.teatop=[[45.9,1.9,-17.6],[45.9,.3,-17.55],60]
+ views.hold=[[23.4,1.45,-10.9],[24.2,1.25,-12.2],50];views.hold2=[[21,1.5,-16.9],[19.95,1.15,-16.1],56];views.hold3=[[29.9,1.2,-3.9],[28.5,.95,-3.4],46]
+ views.table=[[19.9,1.75,-6.2],[24.9,.95,-1.8],50];views.salon=[[28.4,1.5,-4.6],[30.6,.6,-2.8],54]
+ views.desks=[[17.8,1.6,-8.8],[14.6,.75,-10.6],50];views.solo=[[15,1.7,-9.2],[11,.8,-6.4],56]
+ views.press=[[18.6,1.8,-15.4],[20.9,.85,-17],50];views.bench7=[[12.6,1.7,-14.7],[15,.8,-16.8],50]
+ views.kitchen=[[22.2,1.7,-8.6],[23.8,.95,-11.2],50];views.tea=[[44,1.2,-15.8],[45.9,.4,-17.6],50];views.oak=[[.6,1.8,-3.1],[1.8,.8,-1.5],54]
+}
 // The two portraits are for looking at. Keep the timed cuts comparable.
 const rooms=Object.values(views).slice(0,8)
 let override=null
@@ -45,6 +68,9 @@ T.PerspectiveCamera.prototype.updateMatrixWorld=function(...a){
  }
  return update.apply(this,a)
 }
+let sceneRoot
+const add=T.Object3D.prototype.add
+T.Object3D.prototype.add=function(...a){if(this.isScene)sceneRoot=this;return add.apply(this,a)}
 const gl=()=>canvas.getContext('webgl2')
 const count={draws:0,tris:0}
 for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
@@ -83,11 +109,22 @@ const t0=realNow()
 const scene=await openSocial(canvas,{})
 const loaded=realNow()-t0
 const people=cast.map(p=>({...p}))
-const sync=()=>scene.sync(people,[],[],undefined,Date.now(),[],false,[],weather)
+const sync=()=>scene.sync(people,[],[],undefined,Date.now(),[],false,[],weather,crafted?made:[])
 sync()
 const settle=ms=>new Promise(r=>setTimeout(r,ms))
 async function warm(n){for(let i=0;i<n;i++){frame();if(i%8===0)await settle(0)}}
 window.bench={
+ // Height of the furniture under a point, for placing anchors.
+ probe(){
+  const ray=new T.Raycaster(),down=new T.Vector3(0,-1,0),out={}
+  let root=sceneRoot;root.updateMatrixWorld(true)
+  const test=(x,z)=>{ray.set(new T.Vector3(x,1.35,z),down);const h=ray.intersectObjects(root.children.filter(o=>o.type==='Group'),true).filter(h=>h.object.visible&&!/Handmade/.test(h.object.material?.name));return h[0]?+h[0].point.y.toFixed(3):null}
+  const five=(x,z,r=.09)=>[[0,0],[r,r],[-r,r],[r,-r],[-r,-r]].map(([a,b])=>test(x+a,z+b)).join(' ')
+  for(const [k,s] of anchors)out[k]=s.y.toFixed(3)+' : '+five(s.x,s.z)
+  for(const [k,l] of Object.entries(benches))l.forEach((b,i)=>out['bench '+k+i]=b[1]+' : '+five(b[0],b[2]))
+  for(let x=20.5;x<21.5;x+=.15)out['g '+x.toFixed(2)]=Array.from({length:17},(_,k)=>test(x,-16.3-k*.15)).join(' ')
+  return out
+ },
  loaded,views:Object.keys(views),
  async ready(){await warm(20);await settle(2500);await warm(30);return true},
  async view(name){override=views[name]||name;await warm(12);frame();return stats([frame()])},

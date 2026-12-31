@@ -34,7 +34,7 @@ const server=createServer((q,r)=>{
  r.writeHead(200,{'content-type':types[extname(file)]||'application/octet-stream'});createReadStream(file).pipe(r)
 }).listen(0,'127.0.0.1')
 await new Promise(ok=>server.once('listening',ok))
-const url='http://127.0.0.1:'+server.address().port+'/render-bench.html'+(hour?'?hour='+hour:'')
+const url='http://127.0.0.1:'+server.address().port+'/render-bench.html?'+[hour&&'hour='+hour,has('--crafted')&&'crafted'].filter(Boolean).join('&')
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=metal','--enable-gpu','--disable-frame-rate-limit','--disable-gpu-vsync']})
 const sizes=has('--desktop')?['desktop']:has('--phone')?['phone']:['desktop','phone']
 const report={label,at:new Date().toISOString()}
@@ -53,6 +53,7 @@ try{
    r.cut=await page.evaluate(()=>window.bench.still())
    r.walk=await page.evaluate(()=>window.bench.walk())
   }
+  if(has('--probe'))console.log(JSON.stringify(await page.evaluate(()=>window.bench.probe()),null,1))
   if(!has('--no-shots'))for(const v of await page.evaluate(()=>window.bench.views)){
    await page.evaluate(v=>window.bench.view(v),v)
    await page.screenshot({path:resolve(out,name+'-'+v+'.jpg'),type:'jpeg',quality:92,scale:'css'})
