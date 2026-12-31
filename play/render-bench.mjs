@@ -1,4 +1,4 @@
-// Render benchmark: node play/render-bench.mjs <label> [--shots-only|--no-shots] [--desktop|--phone] [--hour=17.4]
+// Render benchmark: node play/render-bench.mjs <label> [--shots-only|--no-shots] [--desktop|--phone] [--hour=17.4] [--air=clear] [--look=sky] [--sky=layered]
 // Builds with BENCH=1, serves play/dist, writes work/render/<label>/.
 // Playwright is resolved from PLAYWRIGHT_CORE or a local install.
 import {createServer} from 'node:http'
@@ -34,7 +34,7 @@ const server=createServer((q,r)=>{
  r.writeHead(200,{'content-type':types[extname(file)]||'application/octet-stream'});createReadStream(file).pipe(r)
 }).listen(0,'127.0.0.1')
 await new Promise(ok=>server.once('listening',ok))
-const url='http://127.0.0.1:'+server.address().port+'/render-bench.html'+(hour?'?hour='+hour:'')
+const url='http://127.0.0.1:'+server.address().port+'/render-bench.html'+'?'+new URLSearchParams([...(hour?[['hour',hour]]:[]),...['air','look','sky'].flatMap(k=>{const f=flags.find(f=>f.startsWith('--'+k+'='));return f?[[k,f.slice(k.length+3)]]:[]})])
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=metal','--enable-gpu','--disable-frame-rate-limit','--disable-gpu-vsync']})
 const sizes=has('--desktop')?['desktop']:has('--phone')?['phone']:['desktop','phone']
 const report={label,at:new Date().toISOString()}
