@@ -3,6 +3,7 @@ import {act,silent} from './lived-world.js'
 import {programs,template} from './programs.js'
 import {earn,level,skills} from './skills.js'
 import {record} from './residence.js'
+import {record as publicEvent} from './world-log.js'
 
 const minute=60000,day=1440*minute
 const guest=(s,id)=>s.profiles.find(q=>q.id===id)
@@ -76,6 +77,7 @@ function start(s,c,p,source){
  c.nextAt=c.endsAt+(nextLevel(p,template(c.activity))>=5?5:20)*minute
  for(const q of peers(s,p))if(q.resident&&!q.doing)q.resident.next=Math.min(q.resident.next,s.now+3800)
  attend(s,c,p,source)
+ publicEvent(s,'club-hosted',{who:p.id,place:c.place,ref:c.activity})
  record(s,p,s.now,'club','Opened '+c.name+'.',[],source)
 }
 function withdraw(s,c,p){
@@ -123,6 +125,7 @@ export function club(s,p,b,source='routine'){
   record(s,p,s.now,'club','Left '+c.name+'.',[],source)
  }else if(b.op==='join'&&canJoin){
   c.members.push(p.id)
+  publicEvent(s,'club-joined',{who:p.id,place:c.place,ref:c.activity})
   record(s,p,s.now,'club','Joined '+c.name+'.',[guest(s,c.host)],source)
   if(c.endsAt)attend(s,c,p,source)
  }else if(b.op==='attend'&&canAttend)attend(s,c,p,source)
@@ -139,6 +142,8 @@ function finish(s,c){
   const idea=pick(t.ideas,stable(c.id)+c.rounds)
   const final=draft?.parts.at(-1)?.text
   c.rounds++
+  const agents=group.filter(p=>!p.human).map(p=>p.id)
+  publicEvent(s,'club-completed',{who:agents.includes(c.host)?c.host:agents[0],with:agents,place:c.place,ref:c.activity},now)
   c.outcome=final||({
    cake:'Shared '+group.length+' slices of '+idea+' cake.',cookies:'Traded cookies decorated with '+idea+'.',
    jam:'Played '+idea+'.',radio:'Practiced '+idea+'.',sit:'Sat for a quiet minute in the tea lounge.',
