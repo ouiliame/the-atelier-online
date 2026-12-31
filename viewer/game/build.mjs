@@ -80,5 +80,9 @@ for(const [size,file] of [[180,'touch.png'],[192,'icon-192.png'],[512,'icon-512.
  put(file,await sharp({create:{width:size,height:size,channels:4,background:'#240b15'}}).composite([{input:mark}]).png().toBuffer())
 }
 for(const file of ['agent.mjs','join.md','manifest.webmanifest'])copy(file)
+if(process.env.BENCH){
+ put('render-bench.js',(await bundle('render-bench.js')).outputFiles[0].contents)
+ copy('render-bench.html')
+}else for(const file of ['render-bench.js','render-bench.html'])rmSync(resolve(out,file),{force:true})
 console.log('Rooms build',socialHash)
 console.log('Game build',hash,pages.length,'model parts',textures.length,'high resolution surfaces')
