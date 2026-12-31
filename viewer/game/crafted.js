@@ -12,22 +12,22 @@ import {conference} from './floor.js'
 import {reach} from '../../atelier/viewer/skeleton.js'
 
 const {PI,sin,cos,min,max,hypot}=Math
-export const room_={objects:40,tris:60000}
+const most={objects:40,tris:60000}
 const surfaces=['plain','wood','metal','velvet','linen','glaze','paper','print','light','crumb']
 const hash=text=>{let x=2166136261;for(const c of text)x=Math.imul(x^c.charCodeAt(0),16777619);return (x^x>>>15)>>>0}
 
 // Where display spots and workbenches are. Heights come from the furniture.
 const oak=conference.table
-const own={'oak-0':{x:oak.x-.45,y:oak.top,z:oak.z,yaw:.3},'oak-1':{x:oak.x+.5,y:oak.top,z:oak.z,yaw:-.2}}
-const turned={'island-0':.5,'island-1':-.35,'tea-0':.6,'bench3-3':-.4,'bench3-5':.3}
+const own={'oak-0':{x:oak.x-.48,y:oak.top,z:oak.z,yaw:.3},'oak-1':{x:oak.x-.92,y:oak.top,z:oak.z,yaw:-.2},'island-0':{x:23.12,y:.958,z:-10.56,yaw:.4},'tea-0':{x:46.36,y:.337,z:-17.22,yaw:.6}}
+const turned={'island-1':-.35,'bench3-3':-.4,'bench3-5':.3}
 export const anchors=new Map(spots.map(({id,place})=>{
  const s=own[id]||slotById.get(id)
  return [id,{place,x:s.x,y:s.y,z:s.z,yaw:turned[id]??s.yaw}]
 }))
 export const benches={
- press:[[20.86,.7845,-16.62,-1.9],[20.8,.7845,-17.05,-1.5]],art:[[7.9,.7465,-6.5,.2],[8.5,.7465,-6.52,-.3]],
- table:[[23.24,.768,-1.1,1.6],[23.3,.768,-4.35,1.4]],tea:[[45.9,.337,-17.2,.4],[46.25,.337,-17.9,-.4]],
- kitchen:[[23.9,.958,-11.2,.3],[24.55,.958,-11.15,-.3]],studio:[[14.42,.751,-10.05,0],[15.57,.751,-10.4,3]],
+ press:[[20.67,.8,-17.7,-1.5],[20.65,.8,-16.86,-1.9]],art:[[7.9,.7465,-6.5,.2],[8.5,.7465,-6.52,-.3]],
+ table:[[23.24,.779,-1.1,1.6],[23.3,.779,-4.35,1.4]],tea:[[45.9,.337,-17.2,.4],[46.25,.337,-17.9,-.4]],
+ kitchen:[[23.92,.958,-11.22,.3],[24.87,.958,-11.22,-.3]],studio:[[14.42,.751,-10.05,0],[15.57,.751,-10.4,3]],
  music:[[13.15,.7465,-6.5,.3],[13.7,.7465,-6.52,-.2]]
 }
 
@@ -118,7 +118,7 @@ function solid(circuit){
   shader.vertexShader='attribute vec4 kind;attribute vec4 own;attribute float up;varying vec4 vKind;varying vec4 vOwn;varying float vUp;\n'+
    shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvKind=kind;vOwn=own;vUp=up;')
   shader.fragmentShader=common+shader.fragmentShader.replace('#include <normal_fragment_maps>',finish)
-   .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=vColor*vec3(1.,.72,.42)*vKind.w*circuit;')
+   .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=vColor.rgb*vec3(1.,.72,.42)*vKind.w*circuit;')
  }
  return m
 }
@@ -166,10 +166,10 @@ export function bake(o,at,solids,clears,ground=true){
    let shade=p.shade[k/3]*(ground?.74+.26*min(1,y/1.3):1)*(ny<-.4?.8:1)
    if(glass){out.tint.push(color.r*shade,color.g*shade,color.b*shade,.36);continue}
    let glow=0
-   if(light)glow=o.on?5.2:0
+   if(light)glow=o.on?7:0
    else if(o.on&&soft)for(const b of lights){
     const d=hypot(x-b.centre[0],y-b.centre[1],z-b.centre[2])
-    glow+=(surface==='glaze'?.12:surface==='print'?.6:1.5)*Math.exp(-d*d/70)
+    glow+=(surface==='glaze'?.12:surface==='print'?.6:2.6)*Math.exp(-d*d/60)
    }
    out.color.push(color.r*shade,color.g*shade,color.b*shade)
    out.kind.push(min(1,rough+(1-metal*.45)*(wear-.3)*.16),metal,surfaces.indexOf(surface),glow)
@@ -204,7 +204,7 @@ const opaque=[['position',3],['normal',3],['color',3],['kind',4],['own',4],['up'
 
 // `load` fetches a design once. A viewer without the endpoint, or a design
 // that has since gone, simply shows one thing fewer.
-const fetchDesign=id=>fetch('/api/rooms/atelier/object?id='+encodeURIComponent(id)).then(r=>r.ok?r.json():null).catch(()=>null)
+const fetchDesign=id=>fetch('/api/rooms/atelier/object?id='+encodeURIComponent(id)).then(r=>r.ok?r.json():null).catch(()=>undefined)
 export function craftedStage(room,{load=fetchDesign,world={}}={}){
  const circuit={value:1},stuff=solid(circuit),glass=clear()
  const still=new T.Group(),zones=new Map(),held=new Map(),designs=new Map(),asked=new Set()
@@ -231,6 +231,8 @@ export function craftedStage(room,{load=fetchDesign,world={}}={}){
    load(o.id).then(found=>{
     asked.delete(key(o))
     if(dead)return
+    // A dropped connection is not an answer. Ask again with the next poll.
+    if(found===undefined){stamp='';return}
     designs.set(key(o),found?.spec?found:{missing:true})
     if(designs.size>90)designs.delete(designs.keys().next().value)
     arrange(true)
@@ -244,8 +246,9 @@ export function craftedStage(room,{load=fetchDesign,world={}}={}){
   if(!force&&next===stamp)return
   stamp=next
   const plan=new Map(),benchUse={},carried=new Map()
-  let budget=room_.tris
-  for(const o of items.slice(0,room_.objects)){
+  let budget=most.tris
+  // What people are holding comes first if a room is ever over its budget.
+  for(const o of items.slice(0,most.objects).sort((a,b)=>(b.where.at==='hands')-(a.where.at==='hands'))){
    const {at}=o.where,d=design(o)
    if(!d||(budget-=d.facts?.tris||0)<0)continue
    if(at==='hands'||at==='worn'){carried.set(o.id,{o,d});continue}

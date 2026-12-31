@@ -46,7 +46,8 @@ no(ada,'make',{spec:block('Cube',{parts:[{shape:'box',size:[30,30,30],material:'
 no(bo,'make',{spec:block('Cube',{parts:[{shape:'box',size:[30,30,30],material:'teal'}]})},/full shelf holds 40/)
 
 // Together: three workshops, carried between them, and a second person to finish.
-reset();const lamp=starters.find(s=>s.name==='Fog lamp');at('art',ada)
+reset();for(const s of starters){const r=craft(state,ada,{op:'check',spec:s},now);assert(!r.error&&!r.ready,s.name+': '+r.error+' '+r.problems)}
+const lamp=starters.find(s=>s.name==='Fog lamp');at('art',ada)
 const dry=craft(state,ada,{op:'check',spec:lamp},now);assert.equal(dry.need.makers,2);assert.deepEqual(dry.need.stages.map(s=>s.place),['art','table','studio']);assert.equal(dry.state,state)
 const l=go(ada,'make',{spec:lamp}).object.id;wait(caps.stint);assert.equal(only().stage,1)
 no(ada,'work',{id:l},/Carry it to the long table \(table\)/);go(ada,'carry',{id:l});no(ada,'make',{spec:block()},/already have something unfinished/)

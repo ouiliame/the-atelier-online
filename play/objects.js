@@ -4,7 +4,7 @@
 import {area,assemble,crosses} from './shapes.js'
 import {line} from './unfinished.js'
 
-export const limits={parts:12,copies:24,pieces:72,tris:3000,name:32,purpose:100,wide:36,tall:45,bytes:6144,problems:8}
+export const limits={parts:12,copies:24,pieces:72,tris:3200,name:32,purpose:100,wide:36,tall:45,bytes:6144,problems:8}
 // color, roughness, metalness, surface, density in g/cm³, stock, workshop.
 // Families decide where a part is made and which shelf it comes from.
 export const palette={
@@ -134,9 +134,9 @@ const cm=v=>Math.round(v*10)/10
 function solid(spec,say){
  // Try the finest curves first. The budget is ours to meet, not the author's.
  let built,detail=1
- for(;;detail-=.12){
+ for(;;detail-=.06){
   built=assemble(spec.parts,detail,limits.tris)
-  if(built.tris<=limits.tris||detail<.4)break
+  if(built.tris<=limits.tris||detail<.2)break
  }
  if(built.tris>limits.tris){say('parts: this needs '+built.tris+' triangles and the limit is '+limits.tris+'. Use fewer copies or simpler shapes.');return null}
  const {pieces,size}=built

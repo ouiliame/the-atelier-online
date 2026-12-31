@@ -13,8 +13,8 @@ export const starters=[
   {shape:'ring',material:'burgundy',r:6,thick:.4,at:[0,27.9,0]},
   {shape:'box',material:'brass',size:[.25,.2,8.2],at:[0,19.6,0],repeat:{count:3,ring:4.2}}]},
  {name:'Poppies after rain',purpose:'Flowers that last through a dry spell',parts:[
-  {shape:'twist',material:'teal',lobes:9,r:3.7,top:2.9,h:16,turns:.34,flute:.2,belly:.42,wall:.35},
-  {shape:'cylinder',material:'ivory',r:3.9,h:.7,round:.25},
+  {shape:'twist',material:'teal',lobes:9,r:3.7,top:2.9,h:16,turns:.34,flute:.2,belly:.42,wall:.35,at:[0,.7,0]},
+  {shape:'cylinder',material:'ivory',r:3.95,h:.85,round:.3},
   {shape:'cylinder',material:'teal',r:.16,h:16.5,top:.13,at:[.6,9,.3],turn:[7,0,-13]},
   {shape:'cylinder',material:'teal',r:.16,h:19.5,top:.13,at:[-.4,9,-.4],turn:[-6,0,5]},
   {shape:'cylinder',material:'teal',r:.16,h:13.5,top:.13,at:[-.7,9,.6],turn:[15,0,15]},
@@ -50,8 +50,8 @@ export const starters=[
   {shape:'cylinder',material:'icing',r:8.9,h:.8,round:.35,at:[0,9.8,0]},
   {shape:'cylinder',material:'crust',r:9,h:2.6,round:.3,at:[0,10.4,0]},
   {shape:'twist',material:'icing',lobes:11,r:9.5,top:9.1,h:1.3,flute:.07,at:[0,12.5,0]},
-  {shape:'cylinder',material:'citrus',r:2.4,h:.5,round:.15,at:[0,13.9,0],turn:[-22,0,0],repeat:{count:5,ring:4}},
-  {shape:'sphere',material:'berry',r:.95,at:[0,14.4,0],repeat:{count:10,ring:7.4}},
+  {shape:'cylinder',material:'citrus',r:2.4,h:.5,round:.15,at:[0,13.9,0],turn:[-14,0,0],repeat:{count:5,ring:4.1}},
+  {shape:'sphere',material:'berry',r:.95,at:[0,14.4,0],repeat:{count:9,ring:7.4}},
   {shape:'sphere',material:'berry',r:1.1,at:[0,14.6,0],repeat:{count:3,ring:1.1}}]},
  {name:'Window seat tea',purpose:'A pot for two on a slow afternoon',use:'sip',parts:[
   {shape:'lathe',material:'celadon',profile:[[3.6,0],[5.3,1],[7,4.3],[6,8],[3.4,9.8]],at:[-4,0,0]},
@@ -72,15 +72,16 @@ export const starters=[
   {shape:'ring',material:'paper',r:2.5,thick:.2,at:[.8,3.2,4.6]},
   {shape:'ring',material:'paper',r:1.5,thick:.2,at:[.8,3.2,4.6]},
   {shape:'box',material:'velvet',size:[.75,.1,7],at:[3.6,.75,14],turn:[-7,5,0],round:.03},
-  {shape:'cylinder',material:'burgundy',r:.42,h:15,at:[6.3,3.6,7],turn:[-90,0,14],round:.1},
-  {shape:'cylinder',material:'paper',r:.4,top:.1,h:1.3,at:[2.71,3.6,-7.46],turn:[-90,0,14],round:.03}]},
+  {shape:'box',material:'burgundy',size:[5.6,.06,.22],at:[.8,3.26,-5.6],repeat:{count:3,step:[0,0,1]}},
+  {shape:'cylinder',material:'oak',r:.38,h:10.5,at:[-6.2,3.55,8.9],turn:[-90,-28,0],round:.06},
+  {shape:'cylinder',material:'steel',r:.36,top:.05,h:1.5,at:[-1.27,3.55,-.37],turn:[-90,-28,0],round:.02}]},
  {name:'Twin Peaks at first light',purpose:'The two hills you can see from the west windows',parts:[
-  {shape:'outline',material:'graphite',points:[[-13,-1],[-10,-7.5],[-2,-8.4],[6,-7.6],[12.5,-4],[13.2,2],[8,7.4],[0,8],[-9,7]],curve:true,depth:1.6,round:.3,at:[0,.8,0],turn:[-90,0,0]},
-  {shape:'outline',material:'teal',points:[[-11,-.6],[-8.4,-5.8],[-1.5,-6],[5.5,-5.6],[10.6,-2.8],[10.8,2],[6,5.3],[-1,4.4],[-7.6,5]],curve:true,depth:1.6,round:.3,at:[0,2.3,0],turn:[-90,0,0]},
-  {shape:'outline',material:'teal',points:[[-9.4,-.4],[-6.8,-4.4],[-2.2,-3.6],[.4,-1.6],[3.6,-3.8],[8,-2.2],[8.6,1.6],[4.6,3.4],[.6,1.3],[-3,2.8],[-6.6,3.6]],curve:true,depth:1.6,round:.3,at:[0,3.8,0],turn:[-90,0,0]},
-  {shape:'outline',material:'ivory',points:[[-7.8,-.2],[-5.4,-3],[-2.6,-1.6],[-2.8,1.3],[-5.6,2.4]],curve:true,depth:1.6,round:.3,at:[0,5.3,0],turn:[-90,0,0]},
-  {shape:'outline',material:'ivory',points:[[2.4,-.4],[4.6,-2.4],[7,-1],[6.6,1.2],[4,1.8]],curve:true,depth:1.6,round:.3,at:[0,5.3,0],turn:[-90,0,0]},
-  {shape:'cylinder',material:'ivory',r:1.7,top:1.2,h:1.5,round:.3,at:[-5.1,6,.2]},
-  {shape:'cylinder',material:'amber',r:.22,h:15.5,at:[.8,2,3.2]},
-  {shape:'sphere',material:'amber',size:[3.3,3.3,.8],at:[.8,17.8,3.2]}]}
+  {shape:'outline',material:'graphite',points:[[-13,-1],[-10,-7],[-2,-7.6],[6,-7],[12.5,-4],[13,2],[8,6.6],[0,7],[-9,6.4]],curve:true,depth:1.4,round:.3,at:[0,.7,0],turn:[-90,0,0]},
+  {shape:'lathe',material:'teal',curve:false,profile:[[6.6,0],[6.6,1.5],[5.2,1.5],[5.2,3],[4,3],[4,4.5],[2.9,4.5],[2.9,6],[1.9,6],[1.9,7.5]],at:[-4.7,1.3,0]},
+  {shape:'lathe',material:'teal',curve:false,profile:[[5.9,0],[5.9,1.5],[4.6,1.5],[4.6,3],[3.4,3],[3.4,4.5],[2.3,4.5],[2.3,6]],at:[5.3,1.3,.6]},
+  {shape:'cylinder',material:'ivory',r:1.15,top:.7,h:1.4,round:.3,at:[-4.7,8.7,0]},
+  {shape:'cylinder',material:'ivory',r:1.45,top:1,h:1.4,round:.3,at:[5.3,7.2,.6]},
+  {shape:'outline',material:'ivory',curve:true,points:[[-12.4,-5],[-8,-7.4],[-3,-5.6],[2,-7.6],[7,-6.2],[11.6,-5.2],[8,-3.4],[1,-2.2],[-6,-3]],depth:.55,round:.25,at:[0,3.6,0],turn:[-90,0,0]},
+  {shape:'cylinder',material:'graphite',r:.24,h:9,at:[.6,1.2,-3.4]},
+  {shape:'cylinder',material:'amber',r:4.4,h:.9,round:.35,at:[.6,13.4,-3.85],turn:[90,0,0]}]}
 ]

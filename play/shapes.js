@@ -4,7 +4,7 @@
 const {PI,sin,cos,abs,max,min,hypot,sqrt,round,ceil}=Math,tau=PI*2
 const clamp=(v,a,b)=>max(a,min(b,v))
 // Large curves keep their roundness longest. That is where an edge shows.
-const around=(r,detail)=>max(6,round(clamp(6+9.5*sqrt(r),7,40)*(r>3.5?sqrt(detail):detail)))
+const around=(r,detail)=>max(r>1.5?11:6,round(clamp(6+9.5*sqrt(r),7,40)*(r>3.5?detail**.3:detail)))
 const mesh=()=>({p:[],n:[],i:[],shade:[]})
 function vertex(m,x,y,z,a,b,c,shade=1){
  const d=hypot(a,b,c)||1
@@ -135,7 +135,7 @@ function box([w,h,d],r){
 }
 function twist(q,detail){
  const {lobes,r,h,top=r,turns=0,flute=.25,belly=0,wall,open}=q
- const n=lobes*max(3,round((lobes>7?4:lobes>4?6:9)*detail)),rows=max(5,round((8+abs(turns)*14+abs(belly)*7)*detail))
+ const n=lobes*max(3,round((lobes>7?4:lobes>4?6:11)*detail)),rows=max(5,round((8+abs(turns)*14+abs(belly)*7)*detail))
  const radius=(t,a,less)=>max(.05,(r+(top-r)*t+belly*r*sin(PI*t))*(1-flute*(.5-.5*cos(lobes*a)))-less)
  const m=mesh()
  function skin(less,from,face){
