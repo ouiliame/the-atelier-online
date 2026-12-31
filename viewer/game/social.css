@@ -115,6 +115,11 @@ header:before,#tabs:before,#observerBar:before{content:'';position:absolute;inse
  @keyframes turn{from{transform:translateX(38px);opacity:.2}}
 }
 
+/* A still of the studio stands in while the model loads. Name nothing until
+   the live picture has replaced it. */
+body:not(.loaded,.flat) :is(#card,#labels,#signs){opacity:0}
+@media(prefers-reduced-motion:no-preference){.loaded :is(#card,#labels){animation:named .5s .9s backwards}@keyframes named{from{opacity:0}}}
+
 /* Words in the room */
 .anchor{position:absolute;top:0;left:0;width:0;height:0}
 .anchor:has(.bubble){z-index:1}
@@ -477,7 +482,9 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
  #conditions{margin-left:14px;font-size:12px;min-width:0;overflow:hidden}
  #conditions>span:first-child{min-width:0}
  #weather{overflow:hidden;white-space:nowrap}
- body:not(.lobby,.observing,.inviting) #weather{max-width:62px}
+ body:not(.lobby,.observing,.inviting) #conditions{margin-left:10px}
+ body:not(.lobby,.observing,.inviting) #weather{width:min-content;min-width:70px;height:18px;line-height:18px;white-space:normal}
+ body:not(.lobby,.observing,.inviting) #conditions svg{display:none}
  .tools{gap:2px}
  .tools :is(button,a){min-width:44px;justify-content:center}
  .tools :is(#change,#toLobby,#observerLink,#togglePanel,#journalLink) svg{display:block}

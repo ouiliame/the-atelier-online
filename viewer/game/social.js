@@ -112,7 +112,10 @@ function mainMenu(){
  $('lobbyAgent').focus({preventScroll:true})
 }
 function explore(){
- point=scene?.lobbyShot?.()||here()||'salon'
+ // Keep the shot on screen, unless it is empty and someone is elsewhere.
+ const shot=scene?.lobbyShot?.()||here()||'salon'
+ const busy=places.map(p=>[p.id,inPlace(p.id).filter(q=>!q.walking).length]).sort((a,b)=>b[1]-a[1])[0]
+ point=inPlace(shot).length||!busy[1]?shot:busy[0]
  following=eyes=''
  go('guests')
 }
@@ -1006,12 +1009,15 @@ function tellWaiting(s){
 // The server still decides whether the action is allowed.
 let hailing='',near1=null
 function reach(){
- const self=mine(),s=state(),can=!!self?.human&&self.online&&!self.walking&&!demo&&!entrance&&online!==false
+ const self=mine(),s=state(),can=document.body.dataset.leaf!=='page'&&!!self?.human&&self.online&&!self.walking&&!demo&&!entrance&&online!==false
  const peer=can&&self.gid&&s.nearby.map(who).find(p=>p&&p.activity?.id!=='meditate')
  const talking=tab==='talk'&&!document.body.classList.contains('openStudio')
  hailing=peer&&!talking?peer.id:''
  if(!hailing)$('hail').hidden=true
- else $('hail').lastElementChild.textContent='Talk with '+peer.name
+ else if($('hail').dataset.name!==peer.name){
+  $('hail').dataset.name=peer.name;$('hail').half=0
+  $('hail').lastElementChild.textContent='Talk with '+peer.name
+ }
  const w=can&&!self.activity&&s.world?.place===self.place&&s.world
  near1=!w?null:(w.actions||[]).filter(a=>a.available).map(a=>({a,far:w.objects.find(o=>o.id===a.object)?.distance??9}))
   .sort((a,b)=>a.far-b.far).find(o=>o.far<2.2)?.a||null
@@ -1079,7 +1085,8 @@ function hail(x,y,on){
  const b=$('hail')
  if(b.hidden)b.hidden=false
  // Beside the person when they are in view, otherwise above the other verb.
- if(!on){x=innerWidth/2;y=leafTop-($('reach').hidden?-18:44)}
+ if(on){const half=b.half||=b.offsetWidth/2+8;x=Math.max(half,Math.min(Math.min(leafEdge,innerWidth)-half,x))}
+ else{x=innerWidth/2;y=leafTop-($('reach').hidden?-18:44)}
  b.style.transform='translate3d('+x.toFixed(1)+'px,'+(y-46).toFixed(1)+'px,0) translate(-50%,-100%)'
 }
 // Places are named while someone is looking around, never over a page.
@@ -1163,8 +1170,8 @@ window.addEventListener('resize',()=>{
 navigation()
 poll()
 openSocial($('studio'),{progress:p=>$('loading').textContent=p<100?'Opening the Atelier, '+p+'%':'Lighting the room…',anchor,sign}).then(s=>{
- scene=s;document.body.classList.add('loaded');$('loading').hidden=true
+ scene=s;document.body.classList.add('loaded');$('loading').hidden=true;if(!entrance)mount.title('')
  if(playWhenReady&&(!params.has('visit')||!$('name')?.value))replay()
  else if(tab)paint()
-}).catch(err=>{console.error(err);$('loading').textContent='3D view unavailable. The floor plan and agent controls still work.'})
+}).catch(err=>{document.body.classList.add('flat');console.error(err);$('loading').textContent='3D view unavailable. The floor plan and agent controls still work.'})
 }

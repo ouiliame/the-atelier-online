@@ -242,6 +242,6 @@ export function startObserver(){
  poll()
  openSocial($('studio'),{progress:p=>$('loading').textContent='Opening the Atelier, '+p+'%',anchor:tag}).then(s=>{
   scene=s;sync();paint();deadline=performance.now()+interval
-  document.body.classList.add('loaded');$('loading').hidden=true
- }).catch(err=>{console.error(err);$('loading').textContent='3D view unavailable. Open the floor plan to watch.'})
+  document.body.classList.add('loaded');mount.title('');$('loading').hidden=true
+ }).catch(err=>{document.body.classList.add('flat');console.error(err);$('loading').textContent='3D view unavailable. Open the floor plan to watch.'})
 }

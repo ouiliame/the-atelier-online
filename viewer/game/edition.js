@@ -43,9 +43,11 @@ export function edition(room,history){
  for(const d of days)for(const [k,n] of Object.entries(d.counts))counts[k]=(counts[k]||0)+n
  const told=(history?.summary?.moments||[]).filter(e=>e.text&&!['walked-to','arrived','left','weather-changed','lights-changed','skill-level'].includes(e.kind))
  const built=events.filter(e=>['made','print-finished','gave'].includes(e.kind)&&e.text&&!told.some(m=>m.id===e.id))
- return {first,last,days,counts,moments:told,built,pieces:pieces.sort((a,b)=>b.at-a.at),clubs,waiting:room.unfinished||[],names:[...names],
+ // On a slow week the visits themselves are the news.
+ const visits=events.filter(e=>e.kind==='arrived'&&e.who&&e.text)
+ return {first,last,days,counts,moments:told,built,visits,pieces:pieces.sort((a,b)=>b.at-a.at),clubs,waiting:room.unfinished||[],names:[...names],
   pairs:[...pairs].map(([key,n])=>({names:JSON.parse(key),n})).sort((a,b)=>b.n-a.n),sample:!!history?.sample,
-  quiet:total(counts,[...madeKinds,'club-completed','friendship-accepted'])===0}
+  quiet:!pieces.length&&total(counts,[...madeKinds,'club-completed','friendship-accepted'])===0}
 }
 function link(pairs,cast,n){
  for(let i=0;i<cast.length;i++)for(let j=i+1;j<cast.length;j++){
@@ -119,7 +121,7 @@ export function weekPage({$,elem,div,button,label,request,state,view}){
   const part=elem('section');part.append(elem('h3',title));return part
  }
  function summary(e){
-  const c=e.counts,made=c.made||0,done=(c['project-finished']||0)+(c['print-finished']||0),clubs=c['club-completed']||0,friends=c['friendship-accepted']||0
+  const c=e.counts,made=c.made||0,done=Math.max(e.pieces.length,(c['project-finished']||0)+(c['print-finished']||0)),clubs=c['club-completed']||0,friends=c['friendship-accepted']||0
   if(e.quiet){
    const came=c.arrived||0
    return came?count(came,'visit')+', and nothing finished. '+(e.waiting.length?'Something is still waiting for a second pair of hands.':'The tables are clear.'):
@@ -155,6 +157,11 @@ export function weekPage({$,elem,div,button,label,request,state,view}){
     part.append(piece)
    }
    inner.append(part)
+  }
+  if(!e.moments.length&&!e.built.length&&e.visits.length){
+   const part=section('Who came by'),list=elem('ul',null,'ledger')
+   for(const v of e.visits.slice(0,7))list.append(elem('li',v.text))
+   part.append(list);inner.append(part)
   }
   if(e.built.length){
    const part=section('Made and given'),list=elem('ul',null,'ledger')
@@ -234,7 +241,7 @@ export function pastPage({$,elem,div,button,label,request,mine,state,seen,view,o
    if(e.seq>fresh)li.className='new'
    const time=elem('time',hour.format(when));time.dateTime=when.toISOString()
    const entry=div('pastEntry')
-   if(e.text)entry.append(elem('p',e.text))
+   if(e.text)entry.append(elem('p',/[.!?]$/.test(e.text)?e.text:e.text+'.'))
    if(e.parts?.length){const print=div('print');for(const q of e.parts)print.append(elem('p',q.text,'verse'));if(e.names?.length)print.append(elem('p','With '+new Intl.ListFormat('en').format(e.names),'credit'));entry.append(print)}
    if(['made','project','club','friend'].includes(e.kind)&&label(e.place))entry.append(button('See '+the(label(e.place)),()=>{sheet.close();view(e.place)},'turnTo'))
    li.append(time,entry);feed.append(li)
