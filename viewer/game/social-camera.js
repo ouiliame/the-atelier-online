@@ -2,7 +2,7 @@
 // enough to hide someone's face are obstructions for a tracking camera.
 import * as T from 'three'
 import {footprint,teaTable,conference} from './floor.js'
-import {bakery} from './town.js'
+import {bakery,byPlace} from './town.js'
 import {herbAt} from './agent-day.js'
 import {slotById,surfaces} from './surfaces.js'
 const drinksTable=surfaces.find(s=>s.id==='side')
@@ -35,20 +35,146 @@ function clearLine(a,b,pad=0){
  return result
 }
 
-export function socialCamera(camera){
+// Start, finish, centre of interest, lens, screen side, and a bend
+// in metres. Rails are in world coordinates and run between the actual
+// pendant lights, partitions and columns. The opener descends into the
+// loft from above the sofa. A return visit sees each scene in reverse
+// angle or from overhead, without spinning around the subject in place.
+const rails={
+ salon:[[32.62,3.11,-4.63],[30.02,1.58,-5.77],[20.85,1.12,-5.09],60,0,.14],
+ table:[[25.95,2.42,-6.61],[23.73,1.61,-6.03],[23.29,1.08,-2.91],46,-1,.31],
+ studio:[[19.97,1.96,-8.07],[18.99,1.26,-9.99],[14.99,1.05,-10.23],44,1,.42],
+ tea:[[44.68,3.15,-14.33],[45.85,2.29,-13.81],[45.91,.77,-17.54],51,1,.31],
+ kitchen:[[25.88,2.37,-8.29],[25.25,1.3,-9.45],[23.97,1.26,-12.2],49,-1,.28],
+ music:[[10.83,2.46,-3.94],[10.65,1.72,-5.44],[13.56,1.13,-4.37],51,-1,.27],
+ press:[[17.14,2.75,-18.16],[16.72,2.36,-16.18],[19.89,1.29,-16.57],51,1,.26],
+ art:[[6.03,1.65,-4.05],[6.29,2.33,-5.81],[9.14,1.28,-4.87],47,-1,-.31],
+ conference:[[4.18,2.65,-2.81],[4.17,2.14,-1.04],[2.31,1.11,-1.57],54,1,.08],
+ entry:[[23.83,2.98,-7.61],[22.39,1.84,-9.27],[19.08,1.27,-10.29],47,-1,-.29]
+}
+const returns={
+ salon:[[32.86,2.03,-5.95],[31.04,2.7,-6.22],[29.62,1.18,-2.42],51,-1,.16],
+ table:[[26.86,1.25,-3.89],[27.02,1.95,-1.39],[23.29,1.08,-2.91],44,-1,-.27],
+ studio:[[11.54,2.33,-8.42],[12.31,3.42,-11.5],[14.99,1.05,-10.23],51,-1,.24],
+ tea:[[45.67,3.05,-16.67],[46.19,2.90,-16.95],[45.91,.77,-17.54],65,1,.035],
+ kitchen:[[24.82,2.83,-8.71],[22.59,2.21,-8.31],[23.97,1.26,-12.2],47,1,-.29],
+ music:[[16.13,2.79,-4.01],[15.98,1.83,-5.91],[13.56,1.13,-4.37],51,1,.28],
+ press:[[17.88,3.12,-13.98],[17.17,2.52,-15.34],[19.89,1.29,-16.57],49,1,.23],
+ art:[[12.12,2.61,-4.39],[11.19,3.45,-5.76],[9.14,1.28,-4.87],51,1,.17],
+ conference:[[.55,2.65,-2.77],[.43,2.08,-1.32],[2.31,1.11,-1.57],55,-1,-.06],
+ entry:[[18.29,1.74,-14.42],[20.57,2.74,-14.39],[19.08,1.27,-10.29],49,1,.21]
+}
+const sofa=[[26.22,2.51,-6.27],[27.54,1.48,-5.52],[29.62,1.18,-2.42],49,-1,.25]
+// In portrait a crop of the loft just frames a column. Move toward the
+// windows so the pendants, arched brickwork and rug frame the menu.
+const windows=[[31.88,2.76,-5.92],[30.27,1.83,-5.81],[23.29,1.3,-1.36],73,0,.25]
+const firstSeconds=6,shotSeconds=14
+export function lobbyDirector(){
+ let place='salon',recent=[place],start=0,focus
+ const visits=new Map()
+ function duration(){return recent.length===1?firstSeconds:shotSeconds}
+ function take(){return Math.max(0,(visits.get(place)||1)-1)}
+ function next(members,time){
+  // Revisit the busiest gathering after allowing other places a turn.
+  // A reservation isn't an arrival, so don't cut to an empty chair.
+  const score=new Map(Object.keys(rails).map(id=>[id,0]))
+  for(const g of members.values()){
+   const id=g.p.place
+   if(g.p.roam||g.walking!==false||!score.has(id))continue
+   score.set(id,min(9,score.get(id)+3+(g.active?1:0)))
+  }
+  let high=-Infinity
+  for(const [id,weight] of score){
+   if(id===recent[0])continue
+   const age=recent.indexOf(id)
+   const value=weight-(age===-1?0:12/age)
+   if(value>high){high=value;place=id}
+  }
+  // Lock one subject's seat at the cut. Later arrivals, departures and
+  // changes of activity must never yank the camera around during a shot.
+  focus=null
+  let best=-Infinity
+  const [x,,z]=rails[place][2]
+  for(const g of members.values()){
+   if(g.p.roam||g.walking!==false||g.p.place!==place)continue
+   const a=g.root.position
+   const value=(g.active?4:0)-hypot(x-a.x,z-a.z)
+   if(value>best){
+    best=value
+    focus=[a.x,g.pose==='idle'?1.51:g.pose==='meditate'?.81:1.18,a.z]
+   }
+  }
+  visits.set(place,(visits.get(place)||0)+1)
+  recent=[place,...recent.slice(0,score.size-1)]
+  start=time
+  return place
+ }
+ function tick(members,time,still){
+  if(!still&&time-start>=duration())next(members,time)
+  return place
+ }
+ function reset(time){place='salon';recent=[place];start=time;focus=null;visits.clear()}
+ return {reset,next,tick,duration,take,place:()=>place,elapsed:time=>time-start,focus:()=>focus}
+}
+
+export function socialCamera(camera,observing=false){
  const eye=V(),aim=V(),nextEye=V(),nextAim=V(),candidate=V()
  let heading=null,turn=0,first=true,key='',right=0
- let width=1,height=1,aspect=1,available=1
- function resize(w,h){
+ let width=1,height=1,aspect=1,available=1,fullView=observing,owner=false
+ function resize(w,h,watching=false,lobby=false){
+  owner=watching&&!observing
+  fullView=observing||owner||lobby
   width=w;height=h
   const phone=w<760
-  const panel=document.getElementById('panel')?.getBoundingClientRect()
-  right=phone?0:panel?.width?w-panel.left:clamp(w*.3,344,402)+clamp(w*.0305,20,56)
-  const top=min(90,h*.15),bottom=phone?h*.505:0
+  // The full-window broadcast has a caption below the picture and no
+  // side panel. Keep its optical axis centered between the two overlays.
+  const panel=fullView?null:document.getElementById('panel')?.getBoundingClientRect()
+  right=fullView||phone?0:panel?.width?w-panel.left:clamp(w*.3,344,402)+clamp(w*.0305,20,56)
+  const top=min(90,h*.15)
+  const caption=observing?(phone?165:120):h<500?86:phone?170:140
+  const bottom=fullView?min(caption,h*.31):phone?h*.505:0
   available=h-top-bottom
   aspect=(w-right)/available
   camera.setViewOffset(w,h,right*.5,(bottom-top)*.5,w,h)
   first=true
+ }
+ function backdrop(place,elapsed,still,focus,take=0){
+  const portrait=width/height<.98,reverse=take%2===1
+  const establishing=place==='salon'&&!focus&&!reverse
+  const [a,b,target,lens,side,bend]=reverse?returns[place]:
+   place!=='salon'?rails[place]:focus?sofa:portrait?windows:rails.salon
+  // Move into and out of the edit. A partial ease (rather than a
+  // full stop) gives the impression of cutting between moving cameras.
+  const duration=establishing?firstSeconds:shotSeconds-1.8
+  const progress=still?0:clamp(elapsed/duration,0,1)
+  const d=lerp(progress,smoothstep(progress,0,1),.54)
+  const dx=b[0]-a[0],dz=b[2]-a[2],bow=bend*sin(d*PI)/hypot(dx,dz)
+  eye.set(lerp(a[0],b[0],d)-dz*bow,lerp(a[1],b[1],d),lerp(a[2],b[2],d)+dx*bow)
+  aim.fromArray(focus||target)
+  if(portrait&&side&&place!=='tea')eye.y=max(eye.y,lerp(2.54,2.14,d))
+  let edge=side
+  if(place==='tea'){
+   // Compose across the circle from either side so the other cushions,
+   // tea service and windows stay in view, even with a single guest.
+   edge=aim.x>target[0]?-1:1
+   if(reverse){
+    // A near-vertical crane. Lock the look direction to the rug,
+    // avoiding the camera flip when the boom crosses the guest's head.
+    eye.x+=aim.x-target[0]
+    eye.z+=aim.z-target[2]
+   }
+  }
+  const x=edge*width*(portrait?.155:clamp(.218+110/width,.26,.338))
+  // Portrait has no clear space alongside the actions. Put the live
+  // subject in the gap above the monogram and below the status line.
+  const y=portrait?height*(focus?.325:.102):0
+  camera.setViewOffset(width,height,x,y,width,height)
+  camera.position.copy(eye)
+  camera.lookAt(aim)
+  const widen=side?max(0,1.32-width/height)*14:portrait?0:max(0,1.55-width/height)*24
+  camera.fov=clamp(lens+widen-d*2.7,36,77)
+  camera.updateProjectionMatrix();camera.updateMatrixWorld()
+  return !still&&d<1
  }
  function tracking(p,dt){
   // Keep a trailing three-quarter view without copying each small turn
@@ -57,29 +183,40 @@ export function socialCamera(camera){
   if(heading==null)heading=forward
   heading+=clamp(arc(forward-heading),-1.65*dt,1.65*dt)
   const position=p.root.position
-  nextAim.copy(position);nextAim.y=1.17
-  const boom=3.02
+  nextAim.copy(position);nextAim.y=owner?.96:1.17
+  const boom=owner?3.27:3.02,altitude=owner?2.68:2.32
   let score=-Infinity,preferred=turn
   for(const offset of [turn,0,.48,-.48,1,-1,1.62,-1.62,2.28,-2.28,PI]){
    const a=heading+offset
-   candidate.set(position.x+sin(a)*boom,2.32,position.z+cos(a)*boom)
-   const clear=clearLine(nextAim,candidate,.24)
+   candidate.set(position.x+sin(a)*boom,altitude,position.z+cos(a)*boom)
+   const clear=clearLine(nextAim,candidate,owner?.16:.24)
    const quality=clear-.109*abs(offset)-.061*abs(arc(turn-offset))
    if(quality>score){score=quality;preferred=offset}
   }
   turn=preferred
-  nextEye.set(position.x+sin(heading+turn)*boom,2.32,position.z+cos(heading+turn)*boom)
-  const f=clearLine(nextAim,nextEye,.18)
+  nextEye.set(position.x+sin(heading+turn)*boom,altitude,position.z+cos(heading+turn)*boom)
+  const f=clearLine(nextAim,nextEye,owner?.16:.18)
   if(f<1)nextEye.lerp(nextAim,1-f)
-  return max(2.36,2.12/aspect)
+  if(owner)nextEye.y=altitude
+  return owner?max(2.72,1.85/aspect):max(2.36,2.12/aspect)
  }
  // A world-space view from the portrait's eye plane. Keep the horizon
  // level and let the neck turn deliberately when someone speaks. Copying
  // the full head quaternion would send every blink and nod to the viewer.
- let gaze=0,pitch=0
+ let gaze=0,pitch=0,manual=null
+ function pan(dx,dy){
+  if(!key.startsWith('eyes:'))return
+  if(!manual)manual={yaw:gaze,pitch}
+  manual.yaw+=dx*.006
+  manual.pitch=clamp(manual.pitch+dy*.005,-1.15,1.12)
+ }
+ function resetLook(){manual=null}
+ function facing(){return key.startsWith('eyes:')?manual?.yaw??gaze:null}
  function throughEyes(place,group,g,dt,still){
-  const id='eyes:'+g.p.id,cut=first||key!==id
   const {position:a,rotation}=g.root,walk=g.walking
+  // A background tab can miss an entire walk. Do not ease from the
+  // previous room's eye height and heading when the feed resumes.
+  const id='eyes:'+g.p.id,cut=first||key!==id||hypot(a.x-eye.x,a.z-eye.z)>1
   const yaw=walk?rotation.y:g.heading
   const portrait=g.actor?.tagRig?.skull?.children[0]
   const heightAtRest=g.pose==='meditate'?.82:g.pose==='work'||g.pose==='sit'?1.25:1.62
@@ -97,11 +234,21 @@ export function socialCamera(camera){
   eye.copy(nextEye)
   if(!cut&&!still)eye.y=lerp(previousY,eye.y,1-Math.exp(-dt*8))
   nextAim.set(a.x+sin(yaw)*3.5,eye.y-.47,a.z+cos(yaw)*3.5)
-  if(!walk){
+  if(!walk&&!g.local&&!g.p.roam){
    const peer=!g.active&&g.listen>.12&&group.find(other=>other.p.id===g.peer)
    if(peer){
     const p=peer.root.position
     nextAim.set(p.x,p.y+(peer.pose==='idle'?1.59:peer.pose==='meditate'?.8:1.2),p.z)
+   }else if(place==='entry'){
+    // The landing wraps around two columns. Look down the aisle to
+    // the salon, or across the long table from the far side.
+    candidate.set(26.6,1.13,-3.97)
+    if(clearLine(eye,candidate,.09)===1)nextAim.copy(candidate)
+    else{
+     const table=byPlace.get('table')
+     candidate.set(table.x,1.13,table.z)
+     if(clearLine(eye,candidate,.09)===1)nextAim.copy(candidate)
+    }
    }else if(place==='tea')nextAim.set(teaTable.x,.745,teaTable.z)
    else if(place==='conference'){
     if(g.active==='meet'&&a.z<conference.table.z){
@@ -127,10 +274,11 @@ export function socialCamera(camera){
    }
   }
   const dx=nextAim.x-eye.x,dz=nextAim.z-eye.z
-  const goal=atan2(dx,dz),tilt=atan2(nextAim.y-eye.y,hypot(dx,dz))
+  if(cut||!g.p.human||walk)manual=null
+  const goal=manual?.yaw??atan2(dx,dz),tilt=manual?.pitch??atan2(nextAim.y-eye.y,hypot(dx,dz))
   if(cut||still){gaze=goal;pitch=tilt}
   else{
-   const k=1-Math.exp(-dt*(walk?10:6))
+   const k=1-Math.exp(-dt*(manual?23:walk?10:6))
    gaze+=clamp(arc(goal-gaze)*k,-4.2*dt,4.2*dt)
    pitch=lerp(pitch,tilt,k)
   }
@@ -139,27 +287,52 @@ export function socialCamera(camera){
   // Field of view is defined on the portion outside the panel. Keep a
   // full keyboard visible when the mobile sheet covers the lower half.
   const side=keys?1.29:canvas?1.1:.955
-  const target=min(157,2*Math.atan(max(canvas?.97:.68,side/aspect)*height/available)*180/PI)
+  // In a full-height portrait view, fitting the entire keyboard horizontally
+  // would turn the eye camera into a fisheye. Keep the hands in the center.
+  const limit=fullView?(keys||canvas?112:100):157
+  const target=min(limit,2*Math.atan(max(canvas?.97:.68,side/aspect)*height/available)*180/PI)
   camera.fov=lerp(camera.fov,target,cut||still?1:1-Math.exp(-dt*7))
   camera.updateProjectionMatrix();camera.updateMatrixWorld()
   first=false;key=id;heading=null
-  return walk||!still&&(abs(arc(goal-gaze))>.013||abs(tilt-pitch)>.013||abs(eye.y-nextEye.y)>.022)
+  return walk||!!g.local||!still&&(abs(arc(goal-gaze))>.013||abs(tilt-pitch)>.013||abs(eye.y-nextEye.y)>.022)
+ }
+ // A shallow arc over the wide shot's existing sightline. Clip the
+ // camera rail at obstructions and preserve the original framing when a
+ // column would slide between the subject and the lens.
+ function dolly(d){
+  const dx=nextEye.x-nextAim.x,dz=nextEye.z-nextAim.z
+  const offset=d-.5,side=offset*.09
+  candidate.set(nextEye.x+dz*side-dx*d*.045,nextEye.y+.09*offset,nextEye.z-dx*side-dz*d*.045)
+  const reach=clearLine(nextEye,candidate,.13)
+  candidate.lerp(nextEye,1-reach)
+  if(clearLine(nextAim,candidate,.065)>=clearLine(nextAim,nextEye,.065))nextEye.copy(candidate)
  }
  function compose(place,group,follow,t,dt,still,exhibit,firstPerson=false){
   if(firstPerson&&follow)return throughEyes(place,group,follow,dt,still)
-  const phase=t%40
-  const d=still?0:phase<20?smoothstep(phase,0,7):1-smoothstep(phase,20,27)
-  const walking=follow?.walking
-  const code=walking?'track':follow?'focus:'+follow.p.id+':'+place:place
+  const walking=follow?.walking||!!(follow?.p.human&&(follow.local||follow.p.roam))
+  // The oak doorway is lower than the trailing camera. Cut across the
+  // threshold instead of pushing through the wall over the agent's head.
+  const atDoor=owner&&walking&&follow.root.position.x<4.44&&follow.root.position.z>conference.door.z
+  const code=atDoor?'inside':walking?(observing?'track:'+follow.p.id:'track'):follow?'focus:'+follow.p.id+':'+place:place
   const change=key!==code
   const miniature=code==='exhibit'||code==='nozzle'
-  const switchLens=change&&(miniature||key==='exhibit'||key==='nozzle'||key.startsWith('eyes:'))
+  const wide=observing&&!follow&&!miniature&&!still
+  const phase=t%40,travel=wide?13:7
+  const d=still?0:phase<20?smoothstep(phase,0,travel):1-smoothstep(phase,20,20+travel)
+  // A change of place or subject is an edit. A walk under continuous
+  // observation stays on the same boom, even while rounding corners.
+  const switchLens=change&&(observing||miniature||atDoor||key==='inside'||key==='exhibit'||key==='nozzle'||key.startsWith('eyes:'))
+  if(observing&&change){heading=null;turn=0}
   key=code
   let span
   const shot=(x,y,z,u,v,w,h,b)=>{
    nextEye.set(x,y,z);nextAim.set(u,v,w);span=max(h,b/aspect)
   }
-  if(walking){
+  if(atDoor){
+   heading=null;turn=0
+   const a=follow.root.position
+   shot(.49,2.38,-2.67,a.x,.96,a.z,2.72,1.85)
+  }else if(walking){
    span=tracking(follow,dt)
   }else if(follow){
    heading=null;turn=0
@@ -206,6 +379,16 @@ export function socialCamera(camera){
     }
    }
    span??=max(follow.pose==='idle'?2.06:1.68,1.84/aspect)
+   if(owner){
+    // Full-body framing leaves space for the HUD beneath the shoes.
+    // Keep the same camera side at a station and include the work in
+    // front of the agent, even on a narrow portrait display.
+    const standing=follow.pose==='idle',meditating=follow.pose==='meditate'
+    nextAim.x=lerp(nextAim.x,a.x,.7)
+    nextAim.z=lerp(nextAim.z,a.z,.7)
+    nextAim.y=standing?1.02:meditating?.6:.8
+    span=max(span,standing?2.74:meditating?1.83:2.22,1.72/aspect)
+   }
   }else{
    heading=null;turn=0
    switch(place){
@@ -247,19 +430,31 @@ export function socialCamera(camera){
     }
    }
   }
+  if(wide){
+   dolly(d)
+   // The normal lens fits the full span at any distance. Tighten it
+   // slightly as the camera pushes in, then hold before drifting back.
+   span*=1-.045*d
+  }
   // Cut between distant rooms. Interpolate within a gathering, clipping
   // the moving boom too so it cannot pass behind a column at a corner.
   // At arrival the portrait can be directly across the guest from the
   // trailing camera. A cut avoids flying through the back of their head.
   const reverse=(eye.x-aim.x)*(nextEye.x-nextAim.x)+(eye.z-aim.z)*(nextEye.z-nextAim.z)<-.3
-  const cut=first||still||switchLens||change&&(reverse||aim.distanceToSquared(nextAim)>11)
+  const cut=first||still||switchLens||change&&(reverse||aim.distanceToSquared(nextAim)>11)||owner&&walking&&aim.distanceToSquared(nextAim)>1.5
   const close=eye.distanceToSquared(nextEye)+aim.distanceToSquared(nextAim)<.0000004
   const k=cut||close?1:1-Math.exp(-(walking?5:3.6)*dt)
   eye.lerp(nextEye,k);aim.lerp(nextAim,walking?1-Math.exp(-14*dt):k)
   if(cut)aim.copy(nextAim)
   if(walking||k<1){
    const f=clearLine(aim,eye,.14)
-   if(f<1)eye.lerp(aim,1-f)
+   if(f<1){
+    // At a doorway the boom folds almost vertically. Preserve height so
+    // it cannot plunge through the player's body while clearing a jamb.
+    const altitude=eye.y
+    eye.lerp(aim,1-f)
+    if(owner&&walking)eye.y=altitude
+   }
    if(eye.distanceToSquared(aim)<.71)eye.copy(nextEye)
   }
   camera.position.copy(eye)
@@ -269,8 +464,8 @@ export function socialCamera(camera){
   camera.fov=lerp(camera.fov,min(116,lens),k)
   camera.updateProjectionMatrix();camera.updateMatrixWorld()
   first=false
-  return !!walking||eye.distanceToSquared(nextEye)+aim.distanceToSquared(nextAim)>.0025
+  return !!(follow?.walking||follow?.local)||eye.distanceToSquared(nextEye)+aim.distanceToSquared(nextAim)>.0025
  }
  function visible(p){return clearLine(eye,p)>.997}
- return {resize,compose,visible}
+ return {resize,compose,backdrop,visible,pan,resetLook,facing}
 }

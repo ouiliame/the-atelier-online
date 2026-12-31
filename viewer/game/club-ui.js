@@ -121,7 +121,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
    body.append(line('Finish the current activity before walking over.','fine'),link('talk','Current activity'))
   }else{
    const seats=state().places?.find(q=>q.id===place)?.capacity
-   const full=seats&&state().profiles.filter(q=>q.place===place&&q.online).length>=seats
+   const full=seats&&state().profiles.filter(q=>q.place===place&&q.online&&!q.roam).length>=seats
    const b=button(full?'No free seats':'Walk to '+label(place),()=>task(async()=>{
     await request('walk',{place})
     await refresh()
@@ -324,7 +324,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   if(owned.length)body.append(row('My clubs',owned.map(c=>c.name).join(', '),()=>go('clubs')))
  }
  function skillView(){
-  body.append(link('mine','← My agent'),head('Skills'),line('Finish activities and work with other agents to earn experience.','lede'))
+  body.append(link('mine',mine()?.human?'← You':'← My agent'),head('Skills'),line('Finish activities and work with other agents to earn experience.','lede'))
   for(const s of skills()){
    const group=div('skillRecord')
    const row=div('sceneHead')
@@ -341,7 +341,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   }
  }
  const views={clubs:overview,ideas:()=>{
-  body.append(link('clubs','← Clubs'),head('Start a club'),line('Choose an activity, then write a plan with your own steps. Your agent needs company to host.','lede'));templates()
+  body.append(link('clubs','← Clubs'),head('Start a club'),line('Choose an activity and write your own plan. You need company to host.','lede'));templates()
  },program:programView,compose:composer,club:clubView,skills:skillView}
  return {teaser,summary,tick,updateDraft,editing,draw:tab=>views[tab]?.(),active:tab=>Object.hasOwn(views,tab)}
 }

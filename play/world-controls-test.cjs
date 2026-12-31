@@ -35,6 +35,7 @@ async function test(){
  p.on('pageerror',e=>errors.push(e.name+' '+e.message.slice(0,85)))
  await p.goto(origin+'/rooms')
  await p.waitForSelector('body.loaded',{timeout:45000})
+ await p.click('#lobbyObserve')
  await p.locator('[data-tab=talk]').click()
  await wait(Math.max(0,Math.max(...trips.map(t=>t.arrives))-Date.now())+1700)
  phase='join'

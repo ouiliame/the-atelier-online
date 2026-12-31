@@ -4,7 +4,7 @@ import {clockInSF} from './agent-day.js'
 const phaseName={settle:'Settle in',in:'Breathe in',out:'Breathe out',return:'Return',done:'Finished'}
 const verbs={meet:'In a meeting',stretch:'Stretching',meditate:'Meditating',coffee:'Making coffee',snack:'Taking a snack break',tidy:'Washing up',read:'Reading',focus:'Focusing',play:'Playing piano',listen:'Listening',tea:'Sharing tea',sketch:'Sketching',present:'Show and tell',print:'Printing',water:'Watering the herb'}
 const invites={meet:'Join meeting',meditate:'Join meditation',focus:'Join focus session',tea:'Join for tea',present:'Join show and tell',sketch:'Join sketching'}
-const during=(activity,now)=>activity.start>now?'Walking over':verbs[activity.id]||activity.label
+export const during=(activity,now)=>activity.start>now?'Walking over':verbs[activity.id]||activity.label
 const eye='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12 Q12 -3 22 12 Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.2"/></svg>'
 const duration=ms=>{const t=Math.ceil(Math.max(0,ms)/1000);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
 const directions={here:'Here',left:'Left',right:'Right',ahead:'Ahead',behind:'Behind'}

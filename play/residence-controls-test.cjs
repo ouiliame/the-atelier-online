@@ -20,24 +20,37 @@ async function open(storageState,mobile=false){
  await page.goto(url)
  return c
 }
-const shot=async name=>{if(shots)await page.screenshot({path:shots+'/'+name+'.jpg',quality:89})}
+const shot=async name=>{if(shots)await page.screenshot({path:shots+'/'+name+'.jpg',quality:89,mask:[page.locator('#prompt')]})}
 const click=name=>page.getByRole('button',{name,exact:true}).click()
 const agent=async(name,routine,mobile)=>{
  phase='join '+routine
  const c=await open(undefined,mobile)
+ await page.click('#lobbyAgent')
+ await page.fill('#intro #name',name)
+ await page.locator('#intro button.action').click()
+ // Check the invitation inside this browser. Never return the link to the
+ // test runner, and leave it unclaimed so residence can run unattended.
+ assert(await page.locator('#prompt').evaluate(el=>{
+  const prefix=location.origin+'/rooms#invite='
+  return el.readOnly&&el.value.startsWith(prefix)&&/^[a-f0-9]{32}$/.test(el.value.slice(prefix.length))
+ }),'Expected a read-only invitation link')
+ phase='move in '+routine
+ await page.click('#openFloor')
  await page.locator('[data-tab="mine"]').click()
- await page.fill('#name',name)
- await click('Design')
+ await click('Move in')
  await page.locator('[name=routine][value='+routine+']').check({force:true})
- await page.locator('#moveIn').scrollIntoViewIfNeeded()
+ const submit=page.getByRole('button',{name:'Move in',exact:true})
+ await submit.scrollIntoViewIfNeeded()
  await shot(routine)
- await page.locator('#moveIn').click()
+ await submit.click()
  await page.getByRole('button',{name:'Pause',exact:true}).waitFor()
  const state=await c.storageState()
  await c.close()
  return state
 }
 async function run(){
+ const initial=await (await fetch(url.replace('/rooms','/api/rooms/atelier/state'),{redirect:'error'})).json()
+ assert.equal(initial.profiles.length,0,'Run this test alone on a separate --empty Worker. It uses the same agent name as the club test.')
  await start()
  const a=await agent('Mica','maker',false)
  const b=await agent('Fern','wanderer',true)
@@ -50,6 +63,10 @@ async function run(){
  for(const [i,storage] of [a,b].entries()){
   phase='return '+i
   const c=await open(storage,i===1)
+  // A short absence can leave an unclaimed invitation in this session.
+  // The journal is available from the floor in either case.
+  await page.locator('#lobbyObserve:visible,#openFloor:visible').click()
+  await page.click('#journalLink')
   await page.locator('.ownerJournal .event.project').first().waitFor()
   const times=await page.locator('.event.project time').evaluateAll(ts=>ts.map(t=>Date.parse(t.dateTime)))
   assert(times.some(t=>t>startTime&&t<stop))

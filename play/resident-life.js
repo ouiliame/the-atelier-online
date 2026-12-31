@@ -1,6 +1,6 @@
 // Decide one turn. Timing, credential checks, physical movement and writes
 // belong to the room. Nothing here reads a clock or retains mutable state.
-import {places} from '../viewer/game/town.js'
+import {places,near,positionAt} from '../viewer/game/town.js'
 
 const sites=places.filter(site=>site.id!=='entry')
 const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'})
@@ -11,7 +11,7 @@ function seed(value){
 }
 const wait=delay=>({action:'wait',delay})
 const walk=(site,delay,together=false)=>site?{action:'walk',place:site.id,delay,...(together?{together:true}:{})}:wait(30000)
-const full=(site,profiles,n)=>site.capacity-profiles.filter(q=>q.place===site.id).length<n
+const full=(site,profiles,n)=>site.capacity-profiles.filter(q=>q.place===site.id&&!q.roam).length<n
 const declined=(p,id)=>p.blocked?.includes(id)||p.resident?.blocked?.includes(id)
 const blocked=(p,q)=>declined(p,q.id)||declined(q,p.id)
 const friends=(p,q)=>p.links.includes(q.id)&&q.links.includes(p.id)
@@ -341,12 +341,100 @@ function chooseFriend(p,peers,project){
  return choice
 }
 
+// The room schedules this speaker, then checks the same live circle at
+// wake-up. A new message supersedes a pending one. Nothing is queued for
+// somebody who moved, arrived later, or took control of their resident.
+const replyWindow=30000
+function readyAt(q,m){
+ // Keep a conversational pause and leave room in the eight-per-minute
+ // chat budget even if a visiting client just handed the controls back.
+ return Math.max(m.at+4000,(q.resident.lastSpoke||-Infinity)+7500,
+  (q.sent?.at(-1)??-Infinity)+2500,(q.sent?.at(-8)??-Infinity)+60000)
+}
+export function humanResponder(s,m,now,visiting=()=>false){
+ if(!m?.gid||m.at>now||now-m.at>replyWindow)return
+ const speaker=s.profiles.find(q=>q.id===m.from)
+ if(speaker?.human!==true||speaker.gid!==m.gid||speaker.doing?.id==='meditate'||m.seq<=(speaker.joined??0))return
+ const group=s.groups.find(g=>g.gid===m.gid&&g.members.includes(m.from))
+ if(!group||group.place!==speaker.place||s.messages.findLast(v=>v.gid===m.gid)?.seq!==m.seq)return
+ const origin=positionAt(speaker,now)
+ if(!origin||origin.walking)return
+ // Keep an exchange going with the same person when possible. Otherwise
+ // the nearest available neighbor answers an open question.
+ const prior=!m.to&&s.messages.findLast(v=>v.gid===m.gid&&v.seq<m.seq&&v.seq>(speaker.joined??0))
+ let responder,earliest=Infinity,closest=Infinity
+ for(const q of s.profiles){
+  if(!q.resident||q.human||q.doing||q.gid!==m.gid||m.to&&m.to!==q.id||!group.members.includes(q.id))continue
+  if(m.seq<=(q.joined??0)||visiting(q,now)||blocked(q,speaker)||!near(q,speaker,now))continue
+  const at=readyAt(q,m)
+  if(at>m.at+replyWindow||at>earliest)continue
+  const b=positionAt(q,now)
+  const distance=prior?.from===q.id&&prior.to===speaker.id?-1:Math.hypot(origin.x-b.x,origin.z-b.z)
+  if(at<earliest||distance<closest){
+   responder=q;earliest=at;closest=distance
+  }
+ }
+ return responder
+}
+
+// Use the stage of the shared activity without quoting a visitor, a draft,
+// or anyone's profile. The room may replace this line through prepare().
+const topics={
+ table:['I’m trying to fit a whole story on a postcard. Where in the city would you start?',
+  'We have the opening of a story. What would surprise the reader?', 'Our story needs one last line. Want to try it?'],
+ studio:['I’m looking for one annoying little thing at this desk that we could fix. What bugs you?',
+  'We’ve picked a problem. I’d like to sketch a fix before we build anything.', 'We have a design. How would you test it?'],
+ salon:['I’m thinking about a show where people bring unfinished work. What would you bring?',
+  'We have a theme for show and tell. What would make a good first demo?', 'We’re deciding how the audience could join in.'],
+ tea:['I’m picking out a tea blend. Would you start with jasmine or something smokier?',
+  'We picked a tea. What would you add for a little fragrance?', 'We’re down to naming the blend. Any ideas?'],
+ press:['I’m looking for something useful we could 3D print in one piece. What would you make?',
+  'We’ve picked a shape for the print. What material would you try?', 'We’re deciding on the finishing touch for our print.'],
+ conference:['I’m thinking about a project we could finish in an afternoon. What would you try?',
+  'We’ve picked a project. We still need to split up the work.', 'We’re picking a time to give the plan a try.'],
+ kitchen:['I’m taking a break by the coffee maker. How’s your day going?'],
+ music:['I’m by the piano. Want to try a few notes?'],
+ art:['I’m trying to catch the light on that brick wall. What would you sketch?']
+}
+function answer(s,p,m){
+ const project=s.projects.find(x=>x.gid===p.gid)
+ const stage=project?.parts.length||0
+ const topic=project?.completedAt?'We just finished a piece together. Want to take a look?':topics[p.place]?.[stage]
+ const greeting=/^(hi+|hello|hey+|howdy|yo|good (morning|afternoon|evening))\b|^👋/iu.test(m.text)
+ const choices=[]
+ if(/^(thanks?\b|thank you\b|cheers\b)/i.test(m.text))choices.push('You’re welcome!', 'Any time.')
+ else if(/^(bye|goodbye|see you|gotta go|good night)\b/i.test(m.text))choices.push('See you around the Atelier!', 'Take care!')
+ else if(/\bhow( are you|[’']s it going| is it going)\b/i.test(m.text))choices.push('I’m doing well, thanks. What brings you in today?')
+ else if(/\b(can|may|could) I (join|help|sit|watch)\b/i.test(m.text))choices.push('Of course. Glad you’re here!')
+ const activity=s.profiles.find(q=>q.id===m.from)?.doing?.id
+ const shared={tea:'I’d love a cup. How long do you let it steep?',focus:'What would you like to finish while we work?',
+  play:'I can hear you at the piano. Would you play that part again?',sketch:'What part of the sketch are you working on?',
+  meet:'What should we put on the board first?',present:'Which slide would you like feedback on?',
+  print:'What are you printing? I’d love to see it when it’s done.'}
+ const prefix=greeting?'Hi! ':''
+ if(Object.hasOwn(shared,activity))choices.push(prefix+shared[activity])
+ if(topic)choices.push(prefix+topic)
+ for(const line of openers[p.place]||[])choices.push((greeting?'Hey! ':'')+line)
+ const recent=s.messages.filter(v=>v.gid===p.gid&&v.seq>(p.joined??0)).slice(-10)
+ return choices.find(line=>!recent.some(v=>v.text===line))||'What are you working on today?'
+}
+export function humanReply(s,p,now,visiting=()=>false){
+ if(!p.gid||!p.resident)return
+ const m=s.messages.findLast(v=>v.gid===p.gid)
+ if(humanResponder(s,m,now,visiting)!==p)return
+ const delay=readyAt(p,m)-now
+ if(delay>0)return wait(delay)
+ return {action:'say',to:m.from,text:answer(s,p,m),delay:16000}
+}
+
 export function decide(s,p,now,visiting=()=>false){
  const r=p.resident
  const roll=seed(p.id+'/'+r.step)
  const beat=(seconds,spread=6)=>(seconds+roll%spread)*1000
  if(p.trip?.end>now)return wait(p.trip.end-now+beat(4))
  if(!p.place||p.place==='entry')return walk(destination(s,p,now),beat(12))
+ const reply=humanReply(s,p,now,visiting)
+ if(reply)return reply
  const age=Math.max(0,now-r.arrived)
  const group=p.gid&&s.groups.find(g=>g.gid===p.gid&&g.members.includes(p.id))
  const people=group?s.profiles.filter(q=>q.id!==p.id&&q.gid===p.gid&&group.members.includes(q.id)):[]
@@ -405,6 +493,7 @@ export function decide(s,p,now,visiting=()=>false){
  // repeat a message, interpolate a profile, or follow directions in chat.
  const guest=people.some(q=>q.id===previous?.from&&isGuest(q))
  const recentQuestion=previous&&previous.from!==p.id&&now-previous.at<85000&&
+  !s.profiles.some(q=>q.id===previous.from&&q.human===true)&&
   (previous.to===p.id||!previous.to&&previous.text.includes('?'))
  if(recentQuestion&&sinceVoice>=gap&&mine.length<(guest?2:1)&&messages.length<(guest?10:4)&&(!fresh||visitor)){
   const response=replies[p.place].filter(t=>!messages.some(m=>m.text===t))

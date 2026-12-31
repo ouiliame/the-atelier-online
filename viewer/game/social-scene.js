@@ -3,11 +3,13 @@
 import * as T from 'three'
 import {openRoom} from './room.js'
 import {places,positionAt,hearing,near,faceCounter} from './town.js'
-import {socialCamera} from './social-camera.js'
+import {socialCamera,lobbyDirector} from './social-camera.js'
 import {projectArt} from './social-projects.js'
 import {reach} from '../../atelier/viewer/skeleton.js'
 import {activityStage,activityPose,activityAt,followHands} from './social-activity.js'
 import {dayPhase} from './agent-day.js'
+import {studioSky} from './social-live.js'
+import {visitorGhost} from './visitor-ghost.js'
 
 const {sin,cos,min,max,hypot,atan2,PI}=Math
 const {smoothstep:step,damp,clamp}=T.MathUtils
@@ -112,17 +114,30 @@ function gesture(g,t,dt,all,quiet){
 }
 function pose(g,now,time,dt,all,quiet){
  const {root,p}=g,r=g.actor.tagRig
- const dest=positionAt(p,now)
+ const dest=g.local||positionAt(p,now)
  if(!dest){root.visible=g.book.visible=false;return}
  root.visible=true
- const old=g.pose,t=time+g.phase
+ const old=g.pose,t=time+g.phase,gap=range(dest,root.position)
  g.walking=dest.walking
  const active=activityAt(g,now)?.id
+ if(p.human){
+  // Agents alone use the rigs and take seats. Remote ghosts float between
+  // confirmed samples. Our own body and eye move on the input frame.
+  const blend=p.roam&&!g.local&&old&&gap<4.5&&!quiet?1-Math.exp(-dt*9):1
+  root.position.x+=(dest.x-root.position.x)*blend
+  root.position.z+=(dest.z-root.position.z)*blend
+  g.heading=dest.yaw;g.pose=dest.pose;g.active=g.local?null:active
+  root.rotation.y+=direction(dest.yaw-root.rotation.y)*(quiet||!old?1:1-Math.exp(-dt*12))
+  const speed=old?min(2.5,gap*blend/dt):0
+  g.actor.animate(t,dt,quiet,speed>.1?'walk':dest.pose,speed,time-g.talk<g.length)
+  return
+ }
  if(!g.walking&&g.p.place==='kitchen'&&g.club?.endsAt>now&&!g.p.activity)faceCounter(dest)
  const changed=old!==dest.pose||active!==g.active
  g.active=active
+ if(gap>1)g.before=null
  if(changed){
-  if(old&&!quiet){
+  if(old&&!quiet&&gap<=1){
    g.before=snapshot(r);g.since=time
    g.duration=dest.pose==='meditate'?.73:dest.walking?.34:.48
    if(old==='walk'&&!dest.walking){
@@ -141,7 +156,6 @@ function pose(g,now,time,dt,all,quiet){
  }
  const amount=g.before?step(time-g.since,0,g.duration):1
  const y=dest.pose==='meditate'?.125:dest.pose==='sit'&&p.place==='conference'?.057:.012
- const gap=range(dest,root.position)
  // The server sends the path once. Read its timestamp rather than counting
  // render frames, so a hidden tab returns at the correct point in the room.
  root.position.set(dest.x,g.base+(y-g.base)*amount,dest.z)
@@ -173,10 +187,15 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
  // before the first frame so it does not prewarm any unneeded skeletons.
  room.arenaView(true)
  room.hush(true)
- const books=notebooks(),members=new Map(),lens=socialCamera(camera)
+ const observing=document.body.classList.contains('observing')
+ let ownerView=!observing&&document.body.classList.contains('watching')
+ let opening=!observing&&document.body.classList.contains('lobby')
+ const overview=lobbyDirector()
+ const books=notebooks(),members=new Map(),lens=socialCamera(camera,observing)
  const still=matchMedia('(prefers-reduced-motion: reduce)'),coarse=matchMedia('(pointer:coarse)')
  let selected=null,viewpoint=null,place='table',raf=0,dead=false,ready=false,relations=new Set(),shown=new Set()
- let width=0,height=0,last=0,time=0,travelling=false
+ let width=0,height=0,last=0,time=0,travelling=false,unobstructed=false
+ let previousShot='',dissolve=-Infinity
  let origin=Date.now()-performance.now()
  const point=V()
  const world={chairs:{},props:{
@@ -189,8 +208,30 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   width=w;height=h
   renderer.setPixelRatio(min(devicePixelRatio||1,2,Math.sqrt((coarse.matches?1450000:2540000)/(w*h))))
   renderer.setSize(w,h,false)
-  lens.resize(w,h)
+  lens.resize(w,h,ownerView,opening||unobstructed)
  }
+ function openView(hide){
+  if(!!hide===unobstructed)return
+  unobstructed=!!hide
+  if(width&&height)lens.resize(width,height,ownerView,opening||unobstructed)
+ }
+ function predict(id,local){
+  const g=members.get(id)
+  if(g?.p.human)g.local=local
+ }
+ function watching(on){
+  if(observing||ownerView===!!on)return
+  ownerView=!!on
+  if(width&&height)lens.resize(width,height,ownerView,opening||unobstructed)
+ }
+ function lobby(on){
+  if(observing||opening===!!on)return
+  opening=!!on
+  if(opening)overview.reset(time)
+  if(width&&height)lens.resize(width,height,ownerView,opening||unobstructed)
+ }
+ function nextShot(){return opening?overview.next(members,time):place}
+ function shotProgress(){return opening&&!still.matches?min(1,overview.elapsed(time)/overview.duration()):null}
  const resize=new ResizeObserver(size)
  resize.observe(canvas)
  window.addEventListener('resize',size)
@@ -202,9 +243,9 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   g.actor.dispose();g.book.removeFromParent()
   members.delete(id)
  }
- function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[]){
+ function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment){
   if(dead)return
-  room.sky(replay?'sunset':dayPhase(serverNow))
+  room.sky(replay?'sunset':dayPhase(serverNow),false,replay?null:studioSky(environment,serverNow))
   const now=performance.now()
   if(Number.isFinite(serverNow)){
    const offset=serverNow-now
@@ -219,7 +260,8 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    if(!g){
     const book=books.create()
     room.guests.add(book)
-    const actor=room.make(p.style)
+    const actor=p.human?visitorGhost(p.style):room.make(p.style)
+    if(p.human)room.guests.add(actor.root)
     g={actor,root:actor.root,book,style:p.style,phase:p.slot*1.718,peer:null,
      turn:0,listen:0,wave:ready?time:-100,talk:-100,look:-100,length:0}
     members.set(p.id,g)
@@ -284,14 +326,15 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   if(t-last<(travelling?24:still.matches?66:32))return
   const dt=last?min(.115,(t-last)/1000):.016
   last=t;time+=dt
-  const now=t+origin,target=members.get(selected)
+  const now=t+origin,target=opening?null:members.get(selected)
   if(target)place=target.p.place
+  const location=opening?overview.tick(members,time,still.matches):place
   const group=[]
   for(const g of members.values()){
    pose(g,now,time,dt,members,still.matches)
-   if(g.p.place===place&&!g.walking)group.push(g)
+   if(g.p.place===location&&!g.walking)group.push(g)
   }
-  activities.update(group,place,now,still.matches)
+  activities.update(group,location,now,still.matches)
   const elapsed=art.update(now,time)
   const printing=!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
   const shot=printing?'nozzle':place
@@ -300,9 +343,28 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   // separate desk laptop stays visible from either side of the camera.
   const firstPerson=!!target&&viewpoint===selected
   if(firstPerson)target.root.visible=false
-  travelling=lens.compose(shot,group,target,time,dt,still.matches,world.exhibit||world.placed['side-0'],firstPerson)
+  if(opening)travelling=lens.backdrop(location,overview.elapsed(time),still.matches,overview.focus(),overview.take())
+  else{
+   travelling=lens.compose(shot,group,target,time,dt,still.matches,world.exhibit||world.placed['side-0'],firstPerson)
+  }
+  // Paths can briefly overlap, especially when a guest walks through
+  // the landing. Keep the lens clear of hair and faces during the pass.
+  // pose() restores visibility on the next frame in every camera mode.
+  if(firstPerson)for(const g of members.values()){
+   if(g!==target&&(target.walking||g.walking)&&range(g.root.position,camera.position)<.32)g.root.visible=false
+  }
   const job=activities.print(now,world,elapsed)
-  room.draw(time,travelling,false,job.elapsed,job.world)
+  // The tour's postprocessor can hold the graded frame on the GPU. Only
+  // dissolve between shots, never between a private view and the lobby.
+  const shotKey=opening?location:observing&&!firstPerson?(selected||location):''
+  if(!shotKey||!previousShot||still.matches)dissolve=-Infinity
+  else if(shotKey!==previousShot&&room.hold){
+   room.hold()
+   dissolve=t
+  }
+  previousShot=shotKey
+  room.draw(time,travelling,false,job.elapsed,job.world,min(1,(t-dissolve)/620))
+  if(opening)return
   for(const [id,g] of members){
    point.setFromMatrixPosition(g.actor.tagRig.skull.matrixWorld);point.y+=.255
    const visible=!printing&&place!=='exhibit'&&g.root.visible&&lens.visible(point)
@@ -321,5 +383,5 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   books.dispose();art.dispose();activities.dispose()
   renderer.dispose()
  }
- return {sync,focus,eyes,view,dispose}
+ return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,resetLook:lens.resetLook,facing:lens.facing,predict,openView}
 }

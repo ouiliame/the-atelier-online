@@ -23,7 +23,8 @@ const styles=[
  ['Pine','#2c544a',8,'tail',0xe1a67c,0x402220],
  ['Denim','#5877a2',11,'short',0xe0ad8b,0x664333]
 ]
-export const avatarStyles=styles.map(([name,color])=>({name,color}))
+// The watch HUD draws its small portraits from the same wardrobe as the rig.
+export const avatarStyles=styles.map(([name,color,,cut,skin,hair])=>({name,color,cut,skin,hair}))
 
 // Position a hinge in the plane spanned by the target and the knee pole.
 // Use the rig's length and half-angle fold to keep both trouser legs fitted.

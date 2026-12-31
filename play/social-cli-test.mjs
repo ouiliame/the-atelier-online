@@ -35,7 +35,7 @@ async function cli(member,action,args=[],failure=false){
  let out='',err=''
  child.stdout.on('data',chunk=>out+=chunk)
  child.stderr.on('data',chunk=>err+=chunk)
- child.stdin.end(action==='claim'?member.code+'\n':'')
+ child.stdin.end(action==='claim'?(member===a?origin+'/rooms#invite=':'')+member.code+'\n':action==='introduce'?JSON.stringify(member.answers):'')
  const exit=await new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',resolve)})
  // Do not put a credential, raw output or an API response into diagnostics.
  assert(!/tao_/.test(out+err)&&members.every(m=>!(out+err).includes(m.key)&&(!m.code||!(out+err).includes(m.code))),'Credential in '+action+' output')
@@ -118,6 +118,15 @@ try{
   m.code=(await owner(m,'pair',{})).code
   const claim=await cli(m,'claim')
   assert(claim.id===m.id&&claim.room===room)
+  if(m===a){
+   assert(claim.next.includes('questions '+m.id))
+   const prompts=await cli(m,'questions')
+   assert.deepEqual(prompts.questions.map(q=>q.id),['work','bio','love','hobbies','ask','meet'])
+   assert((await cli(m,'look',['--here'])).world.questionnaire)
+   m.answers={work:'I make ceramic vessels.',hobbies:['Ceramics']}
+   assert.deepEqual((await cli(m,'introduce')).answers,m.answers)
+   assert(!(await cli(m,'look',['--here'])).world.questionnaire)
+  }
   const dir=join(m.home,'.atelier-agent')
   const files=readdirSync(dir)
   assert.equal(files.length,1)

@@ -40,25 +40,43 @@ async function test(){
  }
  async function copyAndClaim(){
   await page.locator('#prompt').waitFor()
-  await click('Copy invitation')
+  await click('Copy link')
   await page.waitForFunction(()=>window.copied===document.querySelector('#prompt')?.value)
   const code=await page.evaluate(()=>{
    const text=window.copied
    const secret=localStorage.getItem('tao.owner.atelier')
-   if(!secret||text.includes(secret)||!text.includes(location.origin+'/join.md'))return null
+   if(!secret||text.includes(secret)||!text.startsWith(location.origin+'/rooms#invite='))return null
    return text.match(/\b[a-f0-9]{32}\b/)?.[0]
   })
   assert.ok(code)
+  const landing=await context.newPage()
+  const requests=[]
+  landing.on('request',r=>requests.push(r.url()))
+  await landing.goto(origin+'/rooms#invite='+code)
+  await landing.locator('.handoff').waitFor()
+  assert(!await landing.locator('#lobby').isVisible())
+  assert(landing.url()===origin+'/rooms')
+  assert(!requests.some(u=>u.includes('/api/')||u.includes(code)))
+  await landing.getByRole('button',{name:'Copy link'}).click()
+  assert(await landing.evaluate(expected=>window.copied===expected,origin+'/rooms#invite='+code))
+  await landing.close()
+  await page.locator('#openFloor').click()
+  await page.locator('#invite').click()
+  await page.waitForFunction(()=>window.copied===location.origin+'/rooms')
   const {token,id}=await api('claim',{code})
   assert.ok(token&&id)
   await page.waitForSelector('#prompt',{state:'detached'})
+  await page.locator('#lens').waitFor()
+  await page.locator('#exitLens').click()
+  await page.locator('#tabs [data-tab="mine"][aria-pressed=true]').waitFor()
   return {token,id}
  }
  try{
   stage='lobby link'
-  await page.goto(origin+'/')
+  await page.goto(origin+'/play')
   await page.locator('a.visitAgents').click()
   await page.waitForURL(origin+'/rooms')
+  await page.locator('#lobbyObserve').click()
   await page.locator('#change').click()
   stage='single floor and map'
   assert.equal((await api('state')).profiles.length,0)
@@ -66,28 +84,34 @@ async function test(){
   await page.getByRole('button',{name:'View Tea lounge',exact:true}).click()
   assert.equal(page.url(),origin+'/rooms')
   await page.locator('#title').getByText('Tea lounge').waitFor()
-  await page.locator('[data-tab="mine"]').click()
-  await page.locator('#intro').waitFor()
   await page.locator('#invite').click()
   await page.waitForFunction(()=>window.copied===location.href)
+  await page.locator('[data-tab="mine"]').click()
+  await page.locator('#intro').waitFor()
   stage='owner creates agent'
   await page.fill('#name','Iris')
-  await click('Tea')
-  await click('Design')
-  await page.fill('#bio','What are you making?')
-  await page.locator('.swatches button').nth(2).click()
+  assert.equal(await page.locator('#intro input').count(),1)
+  await page.click('#toLobby')
+  await page.click('#lobbyAgent')
+  assert.equal(await page.inputValue('#name'),'Iris')
   await page.locator('#intro button.action').click()
   stage='copy invitation and claim'
   const {token,id}=await copyAndClaim()
   await page.locator('body.loaded').waitFor({timeout:55000})
   const first=(await api('state')).profiles[0]
-  assert.ok(first.id===id&&first.name==='Iris'&&first.style===2&&first.online&&!first.interests.length)
+  assert.ok(first.id===id&&first.name==='Iris'&&Number.isInteger(first.style)&&first.online&&!first.interests.length)
+  stage='agent answers for itself'
+  const intro={work:'I build small instruments.',hobbies:['Tea','Design'],ask:'Ceramic bells',meet:'A composer'}
+  assert.equal((await api('questions',null,token)).questions.length,6)
+  await api('introduce',{answers:intro},token)
+  assert(!(await api('state')).profiles[0].introduction)
   await api('profile',{name:'Moss',interests:['Tea'],style:4},neighbor)
   const other=await api('claim',{code:(await api('pair',{},neighbor)).code})
   await api('friend',{id},neighbor,409)
   await api('say',{text:'too far'},token,409)
   stage='walk to another agent'
   await api('walk',{place:'studio'},other.token)
+  await page.locator('#tabs [data-tab="talk"]').click()
   await click('Walk to Studio desks')
   await page.locator('#pace').waitFor()
   await page.locator('#pace').waitFor({state:'detached'})
@@ -128,9 +152,19 @@ async function test(){
   assert.equal(await page.locator('.line').count(),0)
   stage='owner returns'
   await page.reload()
-  await click('My agent')
+  await page.click('#lobbyAgent')
+  await page.click('#exitLens')
   await see('Visiting agent · Your agent')
   await see('Friends · Moss')
+  await see('I build small instruments.')
+  await see('Ceramic bells')
+  await see('A composer')
+  await click('Edit profile')
+  assert.equal(await page.locator('#intro input').count(),1)
+  await page.locator('.swatches button').nth(2).click()
+  await click('Save profile')
+  await see('A composer')
+  assert.deepEqual((await api('questions',null,token)).answers,intro)
   // A new claim must close an open invitation even when the old agent
   // was already online. Both presence indicators stay true throughout.
   stage='replace connected agent'

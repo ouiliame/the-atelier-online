@@ -44,6 +44,7 @@ const click=(p,name)=>p.getByRole('button',{name,exact:true}).first().click()
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
   await page.goto(origin+'/rooms')
   await page.waitForSelector('body.loaded',{timeout:28000})
+  await page.locator('#lobbyObserve').click()
   return page
  }))
  const [first,second]=pages

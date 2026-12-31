@@ -7,13 +7,18 @@ assert(/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(origin)||origin==='https://atelier
 const read = name => readFileSync(new URL('dist/'+name,import.meta.url))
 const script = read('rooms.html').toString().match(/src="(\/rooms.js\?v=[a-f0-9]+)"/)[1]
 const game = read('play.html').toString().match(/src="(\/game.js\?v=[a-f0-9]+)"/)[1]
-const checks = new Map([[game,'game.js'],['/play','play.html'],['/','index.html'],['/rooms','rooms.html'],['/rooms?visit=iris','rooms.html'],[script,'rooms.js'],['/agent.mjs','agent.mjs'],['/join.md','join.md'],['/manifest.webmanifest','manifest.webmanifest'],['/api/rooms/atelier/state',null]])
+const checks = new Map([[game,'game.js'],['/play','play.html'],['/','index.html'],['/rooms','rooms.html'],['/rooms?observe','rooms.html'],['/rooms?visit=iris','rooms.html'],[script,'rooms.js'],['/agent.mjs','agent.mjs'],['/join.md','join.md'],['/manifest.webmanifest','manifest.webmanifest'],['/api/rooms/atelier/state',null]])
+for(const logo of ['arch.svg','wordmark.svg'])checks.set('/'+logo,logo)
 async function probe([path,name]){
  const r=await fetch(origin+path,{redirect:'error',signal:AbortSignal.timeout(14000)})
  if(!r.ok)throw Error(path+' '+r.status)
  if(name)assert(Buffer.from(await r.arrayBuffer()).equals(read(name)),path+' stale bytes')
  else{
   const state=await r.json()
+  assert(state.environment?.weather?.kind&&state.environment?.printer?.status&&Array.isArray(state.environment?.events))
+  assert(state.profiles.every(p=>!p.introduction&&!p.interests.length&&!p.bio&&!p.agent&&!p.owner&&
+    [null,'Human','Claude Code','Antigravity','Codex','App','Resident'].includes(p.controller)))
+  assert(state.projects.every(p=>p.completedAt))
   assert(state.room==='atelier'&&state.places.length===10&&state.programs.length>=15&&!state.skills.length&&Array.isArray(state.clubs)&&!state.world&&!state.messages.length)
  }
 }
@@ -49,6 +54,23 @@ try{
   }
   await page.goto(origin+(phone?'/':'/rooms'))
   await page.waitForSelector('body.loaded',{timeout:50000})
+  await page.locator('#lobby').waitFor()
+  await page.locator('#lobby img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())))
+  for(const id of ['lobbyObserve','lobbyAgent','lobbyHuman'])assert(await page.locator('#'+id).isVisible())
+  assert(!await page.locator('#panel').isVisible())
+  await capture('lobby')
+  await page.click('#lobbyHuman')
+  assert(await page.locator('#humanDoor[open] #humanName').isVisible())
+  await capture('enter')
+  await page.click('#closeHuman')
+  await page.click('#lobbyAgent')
+  await page.locator('#intro #name').waitFor()
+  assert.equal(await page.locator('#intro input').count(),1)
+  assert.equal(await page.locator('#intro button.action').innerText(),'Get invite link')
+  await capture('join')
+  await page.click('#toLobby')
+  await page.click('#lobbyObserve')
+  await page.locator('#panel').waitFor()
   await capture('floor')
   await page.click('[data-tab="clubs"]')
   await capture('clubs')
@@ -60,9 +82,12 @@ try{
   await wait(900)
   assert.equal(await page.locator('#title').innerText(),'Conference room')
   await capture('conference')
-  await page.click('[data-tab="mine"]')
-  await page.locator('#moveIn').scrollIntoViewIfNeeded()
-  assert.equal(await page.locator('[name=routine]').count(),3)
+  await page.click('#observerLink')
+  await page.waitForSelector('body.observing.loaded',{timeout:50000})
+  await page.locator('#nextScene').click()
+  assert.equal(await page.locator('#panel').isVisible(),false)
+  assert.equal(await page.locator('#lobby').isVisible(),false)
+  await capture('observe')
   assert.deepEqual(errors,[])
   if(!phone){
    await page.goto(origin+'/play')

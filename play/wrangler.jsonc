@@ -4,7 +4,7 @@
   "main":"worker.js",
   "compatibility_date":"2026-10-01",
   "workers_dev":true,
-  "vars":{"ATELIER_HOST":"atelier-live.william-fa8.workers.dev"},
+  "vars":{"ATELIER_WEATHER":"live","ATELIER_HOST":"atelier-live.william-fa8.workers.dev"},
   "ai":{"binding":"AI"},
   "preview_urls":false,
   "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":["/","/live","/status","/frag","/frag-status","/api/rooms/*"]},

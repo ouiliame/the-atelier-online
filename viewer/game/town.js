@@ -1,10 +1,11 @@
 // The furnishings, collision map and walking paths are shared with the game.
 // A seat or operator pivot is inside its reserved collider. Only the short
 // stride between that pivot and its clear approach can leave the walk grid.
-import {seats,spawns,spots} from './floor.js'
+import {seats,spawns,spots,clear} from './floor.js'
 import {route} from './routes.js'
 
 export const hearing=3.25
+export const roamSpeed=2.35 // metres per second for human input and server checks
 export const bakery={x:24.43,z:-11.22}
 export function faceCounter(pos){
  pos.yaw=Math.atan2(bakery.x-pos.x,bakery.z-pos.z)
@@ -81,12 +82,13 @@ function measure(path){
  return lengthsAt
 }
 export function planTrip(p,place,slot,now){
- if(place===p.place)return null
+ if(place===p.place&&!p.roam)return null
  return pathBetween(p,place,slot,now)
 }
 // Changing stations uses the same aisle, speed and final approach as a
 // walk across the floor. The room checks occupancy before reserving a slot.
 export function planShift(p,slot,now){
+ if(p.roam)return pathBetween(p,p.place,slot,now)
  if(p.slot===slot)return null
  // At the counter a direct coffee-to-snack line cuts through the person
  // at the sink. Thread the aisle on the bisector of the two middle spots.
@@ -99,9 +101,9 @@ export function planShift(p,slot,now){
  return pathBetween(p,p.place,slot,now)
 }
 function pathBetween(p,place,slot,now,via){
- const a=at(p.place,p.slot),b=at(place,slot)
+ const a=p.roam?{...xy(p.roam),door:p.roam}:at(p.place,p.slot),b=at(place,slot)
  if(!a||!b||p.trip?.end>now)return null
- const steps=via?[...via,b.door]:route(a.door,b.door)
+ const steps=via?[...via,b.door]:dist(a.door,b.door)<1e-6?[b.door]:route(a.door,b.door)
  if(!steps.length||dist(steps.at(-1),b.door)>.005)return null
  const path=[xy(a)]
  for(const pt of [a.door,...steps,b])if(dist(path.at(-1),pt)>.0001)path.push(xy(pt))
@@ -109,6 +111,7 @@ function pathBetween(p,place,slot,now,via){
  return {from:p.place,slot:p.slot,start:now,end,path}
 }
 export function positionAt(p,now){
+ if(p.roam)return {...xy(p.roam),yaw:p.roam.yaw,pose:'idle',walking:false}
  const {trip:t}=p,seat=at(p.place,p.slot)
  if(!t||t.end<=now){
   if(!seat)return null
@@ -120,6 +123,24 @@ export function positionAt(p,now){
  while(i<len.length-1&&len[i]<d)i++
  const a=t.path[i-1],b=t.path[i],u=(d-len[i-1])/(len[i]-len[i-1])
  return {x:a.x+(b.x-a.x)*u,z:a.z+(b.z-a.z)*u,yaw:Math.atan2(b.x-a.x,b.z-a.z),pose:'walk',walking:true}
+}
+// Direct control can interrupt a route anywhere. The only non-walkable
+// segments are the short approaches between a pivot and its own door.
+// Never jump from a departing chair to a distant destination's entrance.
+export function freeOrigin(p,now){
+ const pos=positionAt(p,now)
+ if(!pos)return null
+ const {x,z,yaw}=pos
+ if(clear(x,z))return {x,z,yaw}
+ const trip=p.trip
+ const seats=[at(p.place,p.slot)]
+ if(pos.walking){
+  const start=at(trip.from,trip.slot)
+  if(start&&dist(start,trip.path[0])<.0001)seats.push(start)
+ }
+ const seat=seats.filter(Boolean).sort((a,b)=>dist(pos,a.door)-dist(pos,b.door))[0]
+ if(!seat||dist(seat.door,pos)>dist(seat.door,seat)+.0001||!clear(seat.door.x,seat.door.z))return null
+ return {...xy(seat.door),yaw}
 }
 export function near(p,q,now){
  if(!p||!q||p===q||p.place!==q.place||p.place==='entry')return false

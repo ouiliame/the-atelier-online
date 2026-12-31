@@ -5,6 +5,7 @@ import {avatarStyles} from './avatar.js'
 // Draw the measured furniture once. The overlay and the 3D actors
 // sample the same time-parametrized path, even between network reads.
 export function floorMap(dialog,onView){
+ const caption=dialog.querySelector('p'),overview=caption.textContent
  const canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d')
  const paper=document.createElement('canvas')
  paper.width=canvas.width;paper.height=canvas.height
@@ -51,7 +52,10 @@ export function floorMap(dialog,onView){
   state=data;focus=id;start=performance.now()
   if(!dialog.open)return
   clearTimeout(frame)
+  const walking=data.profiles.some(q=>q.id===data.me&&q.human&&q.online)
+  caption.textContent=walking?'Choose where to walk. Select your current spot to look through your eyes again.':overview
   for(const {p,marker,entry,count} of entries){
+   marker.setAttribute('aria-label',(walking?'Walk to ':'View ')+p.label)
    const guests=data.profiles.filter(g=>g.online&&g.place===p.id)
    count.textContent=guests.length?guests.length+' here'+(guests.some(g=>g.walking)?' or arriving':''):p.title
    for(const el of [marker,entry])el.setAttribute('aria-pressed',String(focus===p.id))

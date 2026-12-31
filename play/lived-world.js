@@ -1,11 +1,13 @@
 // The same physical constraints feed look, a resident's decisions and act.
 // An action has a real target, a duration, local effects and a way out.
-import {spots,conference} from '../viewer/game/floor.js'
+import {environmentView} from './environment.js'
+import {spots,conference,clear} from '../viewer/game/floor.js'
 import {byPlace,near,positionAt,planShift,faceCounter,bakery} from '../viewer/game/town.js'
-import {clockInSF,dayPhase,herbAt} from '../viewer/game/agent-day.js'
+import {clockInSF,windowLight,herbAt} from '../viewer/game/agent-day.js'
 import {practice} from '../viewer/game/tea-cycle.js'
 import {record} from './residence.js'
 import {rewardActivity} from './skills.js'
+import {availableSlot} from './roam.js'
 
 const rooms={
  entry:['The landing opens onto the studios and the kitchen.','Footsteps on the wood floor'],
@@ -72,21 +74,28 @@ export function stop(s,p,now){
   p.resident.next=now+16000
  }
 }
+
 function describe(s,p,a,now){
- const effect=s.effects?.[key(p,a)]
- const occupant=a.slot===undefined?null:s.profiles.find(q=>q!==p&&q.place===p.place&&q.slot===a.slot)
+ const machine=a.id==='print'?environmentView(s,now,p).printer:null
+ const busy=machine&&({printing:'A physical print is running.',paused:'The physical print is paused.',error:'The printer needs attention.'})[machine.status]
+ const slot=p.roam?availableSlot(s,p,center(p),a.slot):a.slot
+ const station=p.roam&&slot>=0?{...p,slot}:p
+ const effect=s.effects?.[key(station,a)]
+ const occupant=a.slot===undefined?null:s.profiles.find(q=>q!==p&&!q.roam&&q.place===p.place&&q.slot===a.slot)
  const live=s.profiles.find(q=>q!==p&&q.place===p.place&&q.doing?.id===a.id&&q.doing.end>now)
  const joint=!!(a.shared&&live&&near(p,live,now))
  let reason
  if(p.trip)reason='Finish walking first.'
  else if(p.doing)reason='Finish or stop your current activity first.'
+ else if(busy)reason=busy
  else if(occupant)reason=occupant.name+' is at this spot.'
+ else if(slot===-1)reason='All spots are taken.'
  else if(a.rest&&effect&&now<effect.at+a.rest*seconds)reason=a.effect+'.'
  else if(joint&&live.doing.end<=now+4000)reason='This session is ending.'
  else if(a.id==='listen'&&!s.profiles.some(q=>q.place===p.place&&q.doing?.id==='play'&&q!==p&&q.doing.start<=now))reason='The piano is quiet.'
- const state=p.doing?.id===a.id?'In use':(live&&a.slot!==undefined||joint)?live.name+' · '+a.label:occupant?occupant.name+' is here':
+ const state=busy?busy:p.doing?.id===a.id?'In use':(live&&a.slot!==undefined||joint)?live.name+' · '+a.label:occupant?occupant.name+' is here':
   effect&&a.effect&&now<effect.at+(a.rest||600)*seconds?a.effect:a.id==='water'?'The soil is dry':'Ready'
- return {state,joint,live,option:{id:a.id,label:a.label,object:a.object,seconds:a.seconds,available:!reason,reason,
+ return {state,joint,live,slot,station,option:{id:a.id,label:a.label,object:a.object,seconds:a.seconds,available:!reason,reason,
   shared:!!a.shared,joining:joint,until:joint?live.doing.end:null}}
 }
 export function act(s,p,id,now,source){
@@ -101,17 +110,24 @@ export function act(s,p,id,now,source){
  const a=at(p.place).find(v=>v.id===id)
  if(!a)return {error:'Walk to the right place for that activity first.'}
  if(p.doing?.id===id)return {ok:true,activity:activity(s,p)}
- const {option,live,joint}=describe(s,p,a,now)
+ const {option,live,joint,slot}=describe(s,p,a,now)
  if(!option.available)return {error:option.reason}
- if(a.slot!==undefined&&a.slot!==p.slot){
-  const trip=planShift(p,a.slot,now)
+ let trip
+ if(p.roam||slot!==undefined&&slot!==p.slot){
+  trip=planShift(p,slot,now)
   if(!trip||!Number.isFinite(trip.end)||trip.path.length>1024)return {error:'The path to that spot is blocked.'}
-  p.slot=a.slot;p.trip=trip;p.gid=null
  }
- const start=joint?live.doing.start:p.trip?.end??now
+ const arrival=trip?.end??now
+ const start=joint?live.doing.start:arrival
  let end=joint?live.doing.end:start+a.seconds*seconds
  if(a.id==='listen')end=Math.min(end,s.profiles.find(q=>q.place===p.place&&q.doing?.id==='play').doing.end)
- p.doing={id,start,end,began:Math.max(start,now),source}
+ if(trip){
+  if(end<=arrival+4000)return {error:'This session will be over before you can join.'}
+  delete p.roam
+  p.slot=slot;p.trip=trip.end>now?trip:null
+  if(p.trip)p.gid=null
+ }
+ p.doing={id,start,end,began:Math.max(start,arrival),source}
  if(silent(p))p.joined=s.cursor
  if(p.resident){
   p.resident.next=end+4000
@@ -162,20 +178,61 @@ function detail(here,q){
  return {distance:Math.round(distance*100)/100,direction:distance<.25?'here':Math.abs(rel)<.65?'ahead':Math.abs(rel)>2.4?'behind':rel>0?'left':'right'}
 }
 const within=(p,id,now,minutes)=>(p.moments?.[id]?.at??-Infinity)>now-minutes*60000
+// Missing meal history used to send all three native clients straight
+// to the kitchen. Begin with a staggered appetite, without inventing meals.
+function needs(p,now){
+ const age=now-(p.enteredAt??p.resident?.since??0)
+ const minutes=(offset,span)=>parseInt(p.id.slice(offset,offset+4),16)%span||0
+ return {thirsty:age>=(6+minutes(0,24))*60000&&!within(p,'tea',now,65)&&!within(p,'coffee',now,65),
+  hungry:age>=(18+minutes(4,48))*60000&&!within(p,'snack',now,120)}
+}
+
+// A conservative sightline on the same collision grid as the walking
+// simulation. Ignore the endpoint seats. Never identify a distant person.
+function glimpses(s,p,here,now){
+ const places=new Map()
+ for(const q of s.profiles){
+  if(!q.place||q.place===p.place||q.place==='entry'||q.trip)continue
+  const pos=positionAt(q,now)
+  if(!pos)continue
+  const d=detail(here,pos)
+  if(d.distance>8)continue
+  let visible=true
+  for(let i=.46;i<d.distance-.46;i+=.055){
+   const t=i/d.distance
+   if(!clear(here.x+(pos.x-here.x)*t,here.z+(pos.z-here.z)*t,.025)){visible=false;break}
+  }
+  if(!visible)continue
+  const prev=places.get(q.place)
+  if(!prev||prev.distance>d.distance)places.set(q.place,{place:q.place,label:byPlace.get(q.place).label,...d,count:(prev?.count||0)+1})
+  else prev.count++
+ }
+ return [...places.values()].sort((a,b)=>a.distance-b.distance).slice(0,3)
+}
+// Only the sound of the instrument travels beyond the group. Closed
+// rooms and the far end of the studio stay quiet. No identity or speech.
+function piano(s,p,now){
+ if(!p.place||p.trip||silent(p)||['conference','tea'].includes(p.place))return
+ const player=s.profiles.find(q=>q.place==='music'&&!q.trip&&q.doing?.id==='play'&&q.doing.start<=now&&q.doing.end>now)
+ if(!player)return
+ const d=detail(positionAt(p,now),positionAt(player,now))
+ if(d.distance<=10)return {...d,until:player.doing.end}
+}
 export function observe(s,p,now){
  if(!p.place)return null
- const place=byPlace.get(p.place),pos=positionAt(p,now),time=clockInSF(now),light=dayPhase(now)
+ const place=byPlace.get(p.place),pos=positionAt(p,now),time=clockInSF(now)
  const current=activity(s,p),walking=!!p.trip
  const [scene,sound]=rooms[place.id]
- const view={place:place.id,position:pos,time,light,description:walking?'Walking to '+place.label+'.':scene,
+ const environment=environmentView(s,now,p),light=windowLight(now,environment)
+ const view={place:place.id,position:pos,time,light,environment,description:walking?'Walking to '+place.label+'.':scene,
   sights:[],sounds:[],neighbors:[],objects:[],actions:[],activity:current,last:p.lastMoment||null,
-  body:{posture:walking?'walking':place.id==='tea'?'cross-legged':pos.pose==='idle'?'standing':'seated',
-   shoes:walking||place.id!=='tea'?'on':'off',
+  body:{posture:walking?'walking':pos.pose==='idle'?'standing':place.id==='tea'?'cross-legged':'seated',
+   shoes:walking||place.id!=='tea'||p.roam?'on':'off',
    attention:silent(p)?'breath':current?.label||'looking around',rested:within(p,'meditate',now,30),
-   thirsty:!within(p,'tea',now,65)&&!within(p,'coffee',now,65),hungry:!within(p,'snack',now,120)}}
+   ...needs(p,now)}}
  if(walking)return view
  const gathering=s.clubs?.find(c=>c.place===p.place&&c.endsAt>now&&Object.hasOwn(c.since,p.id))
- if(gathering&&p.place==='kitchen'&&!current){
+ if(gathering&&p.place==='kitchen'&&!current&&!p.roam){
   faceCounter(pos)
   const tray=gathering.activity==='cake'?'Layer cake with berries':'Tray of iced cookies'
   view.objects.push({id:gathering.activity,label:tray,...bakery,...detail(pos,bakery),state:gathering.name,actions:[]})
@@ -186,15 +243,24 @@ export function observe(s,p,now){
   view.breath={cue:phase.cue,label:labelFor(phase.cue),cycle:phase.cycle}
   view.sounds.push('Quiet breathing')
  }else{
+  view.nearbyPlaces=glimpses(s,p,pos,now)
+  const work=s.projects?.findLast(q=>q.completedAt&&q.place===p.place)
+  if(work)view.onDisplay={kind:work.kind,completedAt:work.completedAt,parts:work.parts.map(({name,text})=>({name,text}))}
   view.sounds.push(sound)
-  if(s.profiles.some(q=>q.doing?.id==='play'&&q.doing.start<=now&&q.place===p.place))view.sounds.push('Live piano')
+  if(!environment.weather.stale&&['rain','storm'].includes(environment.weather.kind))view.sounds.push('Rain striking the windows')
+  if(environment.printer?.status==='printing')view.sounds.push('The printer carriage hums')
+  const notes=piano(s,p,now)
+  if(notes){
+   view.sounds.push(p.place==='music'?'Live piano':'A piano playing '+notes.direction+', about '+Math.round(notes.distance)+' m away')
+   if(p.place!=='music')view.music={place:'music',...notes}
+  }
  }
- for(const q of s.profiles)if(q!==p&&near(p,q,now)){
+ for(const q of s.profiles)if(q!==p&&near(p,q,now)&&(!(p.roam||q.roam)||p.gid&&q.gid===p.gid)){
   view.neighbors.push({id:q.id,name:q.name,...detail(pos,positionAt(q,now)),activity:q.doing?.id||null,
    friend:p.links.includes(q.id)&&q.links.includes(p.id),listening:!silent(q)})
  }
  for(const a of at(place.id)){
-  const {option,state}=describe(s,p,a,now),t=target(p,a)
+  const {option,state,station}=describe(s,p,a,now),t=target(station,a)
   view.actions.push(option)
   view.objects.push({id:a.object,label:a.name,...t,...detail(pos,t),state,actions:[a.id]})
  }
@@ -227,8 +293,19 @@ export function everyday(s,p,now){
  // Scheduled circles at 04:30, 08:30, 12:30, 17:30, 21:15 and 23:45 Pacific.
  const scheduled=r.house&&now-r.since>300000&&!within(p,'meditate',now,45)&&
   [270,510,750,1050,1275,1425].some(at=>hour*60+minute>=at&&hour*60+minute<at+5)
- if(scheduled&&!draft&&p.place!=='tea'&&byPlace.get('tea').capacity>s.profiles.filter(q=>q.place==='tea').length)
+ if(scheduled&&!draft&&p.place!=='tea'&&byPlace.get('tea').capacity>s.profiles.filter(q=>q.place==='tea'&&!q.roam).length)
   return {action:'walk',place:'tea',delay:6000}
+ // An idle person can follow the piano. Leave time to walk there
+ // before it ends. Respect commitments, and don't interrupt a circle.
+ if(!draft&&!scheduled&&!neighbors.length&&p.place!=='music'&&!within(p,'listen',now,30)&&
+    (r.routine==='social'||p.interests?.some(i=>/music|sound|piano|jazz/i.test(i)))&&
+    s.profiles.filter(q=>q.place==='music'&&!q.roam).length<byPlace.get('music').capacity){
+  const notes=piano(s,p,now)
+  if(notes&&notes.until-now>18000&&r.heardUntil!==notes.until){
+   r.heardUntil=notes.until
+   return {action:'walk',place:'music',delay:5000}
+  }
+ }
  if(draft||(!scheduled&&r.lastActivity===r.arrived))return
  const age=now-r.arrived
  if(p.place==='table'&&(now-r.since<150000||neighbors.length&&age<155000))return
@@ -239,7 +316,7 @@ export function everyday(s,p,now){
  const available=id=>choices.some(a=>a.id===id)
  if(p.place==='tea'&&available('meditate')&&(scheduled||!within(p,'meditate',now,90)))return decision('meditate')
  if(p.place==='kitchen'){
-  const hungry=!within(p,'snack',now,120),thirsty=!within(p,'coffee',now,65)&&!within(p,'tea',now,65)
+  const {hungry,thirsty}=needs(p,now)
   if(available('snack')&&hungry&&(!thirsty||p.slot===1))return decision('snack')
   if(available('coffee')&&thirsty)return decision('coffee')
  }

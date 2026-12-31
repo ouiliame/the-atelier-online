@@ -60,15 +60,21 @@ for(const f of ['1','2','3','piano']){
 }
 
 for(const name of ['guide.mp3','bay.mp3'])put('audio/'+name,readFileSync(resolve(here,'audio/'+name)))
-put('atelier.svg',read('../../atelier/viewer/atelier.svg').replaceAll('currentColor','#F8EBDD'))
+const logo=read('../../atelier/viewer/atelier.svg').replaceAll('currentColor','#F8EBDD')
+put('atelier.svg',logo)
+// The title screen restacks the original monogram and letter outlines.
+// Crop the two views from the same SVG as the header and app icons.
+const brand=logo.replace(/viewBox="[^"]+"/,'viewBox="-48.05 -114.05 96.1 118.1"')
+put('arch.svg',brand)
+put('wordmark.svg',logo.replace(/viewBox="[^"]+"/,'viewBox="71 -81 292 27"'))
 put('entry.webp',await sharp(resolve(root,'atelier/Atelier/Previews/Studio.jpg')).webp({quality:89}).toBuffer())
 put('play.html',read('index.html').replace('<!--preload-->',[irradiance,...pages].map(x=>'<link rel="preload" href="/'+x.path+'" as="fetch" crossorigin="anonymous">').join('\n')).replace('/*design*/',()=>read('game.css')+'\n'+read('fps.css')+'\n'+read('tea.css')).replace('<!--libraries-->',()=>'<script type="text/plain" id="credits">'+licenses+'</script>').replace('game.js','game.js?v='+hash))
 const social=(await bundle('social.js')).outputFiles[0].contents
 const socialHash=createHash('sha256').update(social).digest('hex').slice(0,12)
 put('rooms.js',social)
-put('rooms.html',read('social.html').replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/touch.png"></head>').replace('/*design*/',()=>read('social.css')).replace('rooms.js','rooms.js?v='+socialHash).replace('<!--libraries-->',()=>'<script type="text/plain" id="credits">'+licenses+'</script>'))
+const styles=['social.css','owner-hud.css','entry-menu.css'].map(read).join('\n')
+put('rooms.html',read('social.html').replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/touch.png"></head>').replace('/*design*/',()=>styles).replace('rooms.js','rooms.js?v='+socialHash).replace('<!--libraries-->',()=>'<script type="text/plain" id="credits">'+licenses+'</script>'))
 copyFileSync(resolve(out,'rooms.html'),resolve(out,'index.html'))
-const brand=read('../../atelier/viewer/atelier.svg').replaceAll('currentColor','#F8EBDD').replace(/viewBox="[^"]+"/,'viewBox="-48.05 -114.05 96.1 118.1"')
 for(const [size,file] of [[180,'touch.png'],[192,'icon-192.png'],[512,'icon-512.png']]){
  const mark=await sharp(Buffer.from(brand),{density:900}).resize({height:Math.floor(size*.78)}).png().toBuffer()
  put(file,await sharp({create:{width:size,height:size,channels:4,background:'#240b15'}}).composite([{input:mark}]).png().toBuffer())

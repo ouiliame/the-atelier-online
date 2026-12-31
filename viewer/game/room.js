@@ -146,18 +146,29 @@ export async function openRoom(canvas,progress){
  const ground=contactMap(renderer,model,[...layers,{obj:chairLayer}],{root:dummy},materials,coarse)
  let revision=0,settings,weather='',refined=false
  let party=false
- function sky(key,open=false){
-  if(weather===key&&open===party)return
+ // Keep the game presets and the recorded visit independent of the live
+ // floor. Only a changed minute, air mass or circuit invalidates its bake.
+ const fixturesOn=new Map()
+ for(const m of materials)if(m.isMeshStandardMaterial&&/^(bulb|light)$|shade/.test(m.name))fixturesOn.set(m,m.emissiveIntensity)
+ function sky(key,open=false,studio=null){
+  const exposure=studio?[key,studio.date,studio.minute,studio.air,studio.off].join('/'):key
+  if(weather===exposure&&open===party)return
   if(party!==open){
    party=open
    cast.active({party},true)
    cast.day.visible=true
    cast.machine.activate(true)
   }
-  weather=key
-  const cloudy=key==='rain',id=cloudy?'dusk':key
-  settings=solarSettings({...skies[id],rain:0,...(cloudy?conditions.rain:{}),minute:presetTime(id,defaultDate),date:defaultDate,party,counter:0})
-  light.set(settings,false);revision++
+  weather=exposure
+  const id=key==='rain'?'dusk':key
+  const air=conditions[studio?.air||key]
+  settings=solarSettings({...skies[id],rain:0,...air,minute:studio?.minute??presetTime(id,defaultDate),date:studio?.date||defaultDate,party,counter:0})
+  light.set(settings,false)
+  // The bulbs and the pools of light they cast are separate. Switch both
+  // while preserving the sky, projector, monitors and individual moon lamps.
+  light.u.lamps.value=studio?.off?0:1
+  for(const [m,gain] of fixturesOn)m.emissiveIntensity=studio?.off?0:gain
+  revision++
  }
  sky('amber')
  const actors={model,groups:[...cast.groups,water.group,guests],duel:dummy,residents:cast.residents}
@@ -189,7 +200,7 @@ export async function openRoom(canvas,progress){
   revision++
  }
  const print=cast.machine.unit&&printJobs(cast.machine.unit,prep)
- function draw(seconds,moving,dueling,printed,world){
+ function draw(seconds,moving,dueling,printed,world,blend=1){
   if(dueling!==sparring){sparring=dueling;light.stage(sparring);revision++}
   camera.updateMatrixWorld();water.update(seconds,camera);if(!afterHours)cast.pose(seconds,camera)
   collection(world?.placed,camera)
@@ -201,9 +212,9 @@ export async function openRoom(canvas,progress){
   if(post){
    post.economy(moving);post.detail(false)
    actors.token=revision+','+camera.matrixWorld.elements.join(',')+','+camera.fov
-   post.frame(scene,settings,moving,seconds,actors);post.show(1,seconds)
+   post.frame(scene,settings,moving,seconds,actors);post.show(blend,seconds)
   }else renderer.render(scene,camera)
   if(!refined){refined=true;refineRoom(model,scene,materials,()=>revision++)}
  }
- return {hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
+ return {hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
 }
