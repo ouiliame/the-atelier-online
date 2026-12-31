@@ -8,6 +8,7 @@ import {practice} from '../viewer/game/tea-cycle.js'
 import {record} from './residence.js'
 import {rewardActivity} from './skills.js'
 import {availableSlot} from './roam.js'
+import {noticing,shelf} from './handoff.js'
 
 const rooms={
  entry:['The landing opens onto the studios and the kitchen.','Footsteps on the wood floor'],
@@ -230,6 +231,8 @@ export function observe(s,p,now){
    shoes:walking||place.id!=='tea'||p.roam?'on':'off',
    attention:silent(p)?'breath':current?.label||'looking around',rested:within(p,'meditate',now,30),
    ...needs(p,now)}}
+ const unfinished=noticing(s,p,now)
+ if(unfinished)view.unfinished=unfinished
  if(walking)return view
  const gathering=s.clubs?.find(c=>c.place===p.place&&c.endsAt>now&&Object.hasOwn(c.since,p.id))
  if(gathering&&p.place==='kitchen'&&!current&&!p.roam){
@@ -244,7 +247,7 @@ export function observe(s,p,now){
   view.sounds.push('Quiet breathing')
  }else{
   view.nearbyPlaces=glimpses(s,p,pos,now)
-  const work=s.projects?.findLast(q=>q.completedAt&&q.place===p.place)
+  const work=s.projects&&shelf(s).findLast(q=>q.completedAt&&q.place===p.place)
   if(work)view.onDisplay={kind:work.kind,completedAt:work.completedAt,parts:work.parts.map(({name,text})=>({name,text}))}
   view.sounds.push(sound)
   if(!environment.weather.stale&&['rain','storm'].includes(environment.weather.kind))view.sounds.push('Rain striking the windows')
