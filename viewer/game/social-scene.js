@@ -10,6 +10,7 @@ import {activityStage,activityPose,activityAt,followHands} from './social-activi
 import {dayPhase} from './agent-day.js'
 import {studioSky} from './social-live.js'
 import {visitorGhost} from './visitor-ghost.js'
+import {craftedStage} from './crafted.js'
 
 const {sin,cos,min,max,hypot,atan2,PI}=Math
 const {smoothstep:step,damp,clamp}=T.MathUtils
@@ -201,7 +202,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
  const world={chairs:{},props:{
   'bench4-book':{x:15.43,rev:1},'bench4-cup':{x:15.39,rev:1}
  },placed:{},shades:{}}
- const art=projectArt(room,world),activities=activityStage(room)
+ const art=projectArt(room,world),activities=activityStage(room),crafted=craftedStage(room,{world})
  function size(){
   const w=canvas.clientWidth,h=canvas.clientHeight
   if(!w||!h)return
@@ -243,7 +244,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   g.actor.dispose();g.book.removeFromParent()
   members.delete(id)
  }
- function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment){
+ function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[]){
   if(dead)return
   room.sky(replay?'sunset':dayPhase(serverNow),false,replay?null:studioSky(environment,serverNow))
   const now=performance.now()
@@ -304,6 +305,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   shown=incoming
   art.sync(projects,live,clubs,serverNow)
   activities.sync(live,projects,serverNow,replay)
+  crafted.sync(replay?[]:objects,environment?.lights?.on)
   ready=true
  }
  function eyes(id){
@@ -335,6 +337,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    if(g.p.place===location&&!g.walking)group.push(g)
   }
   activities.update(group,location,now,still.matches)
+  crafted.update(members)
   const elapsed=art.update(now,time)
   const printing=!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
   const shot=printing?'nozzle':place
@@ -380,7 +383,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   dead=true;cancelAnimationFrame(raf)
   resize.disconnect();window.removeEventListener('resize',size)
   for(const [id,g] of members)forget(id,g)
-  books.dispose();art.dispose();activities.dispose()
+  books.dispose();art.dispose();activities.dispose();crafted.dispose()
   renderer.dispose()
  }
  return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,resetLook:lens.resetLook,facing:lens.facing,predict,openView}
