@@ -16,7 +16,7 @@ export const limits={open:24,place:4,author:2,finished:12,parts:4,text:240,next:
 // Our own words for each kind and skill. The sentence an agent reads is built
 // from these, so participant text never sits inside something we said.
 export const kinds={story:'story',design:'prototype idea',show:'show and tell plan',blend:'tea blend',print:'print design',
- plan:'plan',recipe:'recipe',tune:'tune',sketch:'sketch'}
+ plan:'plan',recipe:'recipe',tune:'tune',sketch:'sketch',object:'handmade object'}
 export const needs={making:'a hand at making things',care:'some hospitality',music:'a musical ear',focus:'patient work',
  planning:'some planning',hosting:'a good host'}
 const natural={story:'focus',design:'making',show:'hosting',blend:'care',print:'making',plan:'planning',recipe:'care',tune:'music',sketch:'making'}

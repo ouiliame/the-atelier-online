@@ -5,11 +5,11 @@ import {teaTable} from './floor.js'
 import {practice} from './tea-cycle.js'
 import {byPlace,bakery} from './town.js'
 import {herbAt} from './agent-day.js'
-import {reach,torsoPose} from '../../atelier/viewer/skeleton.js'
+import {reach,torsoPose,v3,turned} from '../../atelier/viewer/skeleton.js'
 import {tools} from '../../atelier/viewer/decor.js'
 
-const V=(...v)=>new T.Vector3(...v)
-const Q=(x,y=0,z=0)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z))
+// Scratch values for one pose. Anything kept between frames is allocated.
+const V=v3,Q=(x,y=0,z=0)=>turned(x,y,z,'XYZ')
 const {sin,cos,PI,max,min}=Math
 const {smoothstep:step,lerp}=T.MathUtils
 const tau=PI*2
@@ -158,10 +158,10 @@ function deskGarden(){
 }
 
 function teaPose(g,session,now,t,quiet){
- const r=g.actor.tagRig,portrait=r.skull.children[0]
+ const r=g.actor.tagRig
  // Avatar's lotus base already parks shoes by the mat and fits the socks.
  // Restore ordinary eye blinks for tea and idle conversation on the mat.
- portrait.perform(t)
+ r.wake(t)
  if(!session||session.id!=='meditate')return
  const age=(now-session.start)/1000,duration=(session.end-session.start)/1000
  const motion=practice(age,duration)
@@ -174,14 +174,14 @@ function teaPose(g,session,now,t,quiet){
  const point=V(.002*sin(g.phase),.126,0)
  torsoPose(r,point,Q(-.034),.045-.032*breath,.009*sin(g.phase),0,.041+settle-.026*breath,0,0,breath)
  for(const m of r.limbs){
-  const wrist=m.shin.p.clone().lerp(m.leg.p,.25).add(V(.003*m.s,.093,0))
-  reach(r,m,wrist,[.17,-m.s*.25,m.s*.112],V(.423*m.s,-1,-.425),false,false,2.5*breath)
+  const wrist=V(.003*m.s,.093,0).addScaledVector(m.shin.p,.75).addScaledVector(m.leg.p,.25)
+  reach(r,m,wrist,Q(.17,-m.s*.25,m.s*.112),V(.423*m.s,-1,-.425),false,false,2.5*breath)
  }
 }
 
 function grip(m,bend,thumb){
- for(const [i,chain] of m.fingers.entries())for(const [j,b] of chain.entries())
-  b.rotation.x=i===4?thumb:bend*[.76,1,.58][j]+i*.026
+ for(let i=0;i<5;i++)for(let j=0;j<3;j++)
+  m.fingers[i][j].rotation.x=i===4?thumb:bend*(j===0?.76:j===1?1:.58)+i*.026
 }
 
 function props(g){
@@ -233,9 +233,9 @@ function reading(g,t,drawing=false){
    const rot=Q(.827+.033*sin(t*2),.32,.133)
    if(!g.tip){
     const attr=marker.children[0].geometry.attributes.position
-    g.tip=V().fromBufferAttribute(attr,0)
+    g.tip=new T.Vector3().fromBufferAttribute(attr,0)
    }
-   const wrist=tip.sub(g.tip.clone().applyQuaternion(rot))
+   const wrist=tip.sub(V().copy(g.tip).applyQuaternion(rot))
    reach(r,m,wrist,[.827+.033*sin(t*2),.32,.133],V(-.59,-1,-.21),false,true,0)
    grip(m,.68,.7)
    marker.position.copy(m.hand.p)
@@ -243,9 +243,8 @@ function reading(g,t,drawing=false){
    continue
   }
   const wrist=V(s*.185,-.058,-.031).applyQuaternion(pages.quaternion).add(pages.position)
-  const tilt=pages.quaternion.clone().multiply(Q(0,-s*.809,-s*PI/2))
-  const {x,y,z}=new T.Euler().setFromQuaternion(tilt)
-  reach(r,m,wrist,[x,y,z],V(s*.62,-1,-.47),desk,true,0)
+  const tilt=Q(0).copy(pages.quaternion).multiply(Q(0,-s*.809,-s*PI/2))
+  reach(r,m,wrist,tilt,V(s*.62,-1,-.47),desk,true,0)
   grip(m,.47,.63)
  }
 }
@@ -265,8 +264,8 @@ function water(g,age){
  // and chest while the spout pours into the centre of this tiny pot.
  can.scale.setScalar(.76)
  const q=Q(...angle),gripPoint=V(0,-.023,.067).multiplyScalar(.76),spout=V(0,-.041,.292).multiplyScalar(.76)
- const position=V(x,.99+.083*amount,z-.09).sub(spout.clone().applyQuaternion(q))
- const wrist=position.sub(gripPoint.clone().applyQuaternion(q))
+ const position=V(x,.99+.083*amount,z-.09).sub(V().copy(spout).applyQuaternion(q))
+ const wrist=position.sub(V().copy(gripPoint).applyQuaternion(q))
  reach(r,m,wrist,angle,V(.57*m.s,-.68,-.78),false,true,0)
  grip(m,.85,.36)
  can.parent.visible=true
@@ -368,7 +367,11 @@ export function activityPose(g,now,t,speed,quiet){
  const current=activityAt(g,now)
  const id=current?.id,age=current?(now-current.start)/1000:0
  const r=g.actor.tagRig,clip=clipFor(g,id)
- const station=clip==='mix'?'sound':clip==='tune'?'sink':id==='snack'&&g.p.slot===2?'fruit':''
+ r.calm=!!quiet
+ const station=clip==='mix'?'sound':clip==='tune'?'sink':id==='snack'&&g.p.slot===2?'fruit':
+  // Tell the hands which keyboard or table edge is in front of them.
+  clip==='work'?g.p.place!=='studio'?'table':Math.abs(g.root.position.x-15)<.2?'own':'bench':
+  clip==='sit'&&g.p.place==='conference'?'board':''
  // During the short sit animation the pelvis is interpolating below
  // cushion height. Give the shoe rack the actual cushion height throughout.
  const y=g.root.position.y
@@ -443,7 +446,7 @@ export function followHands(g){
    pos.applyQuaternion(b.quaternion).add(b.position)
    q.premultiply(b.quaternion)
   }
-  q.multiply(hand.q.clone().invert())
+  q.multiply(Q(0).copy(hand.q).invert())
   object.position.sub(hand.p).applyQuaternion(q).add(pos)
   object.quaternion.premultiply(q)
  }

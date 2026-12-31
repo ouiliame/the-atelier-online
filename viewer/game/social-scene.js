@@ -5,11 +5,12 @@ import {openRoom} from './room.js'
 import {places,positionAt,hearing,near,faceCounter} from './town.js'
 import {socialCamera,lobbyDirector} from './social-camera.js'
 import {projectArt} from './social-projects.js'
-import {reach} from '../../atelier/viewer/skeleton.js'
+import {reach,aim,held,v3} from '../../atelier/viewer/skeleton.js'
 import {activityStage,activityPose,activityAt,followHands} from './social-activity.js'
 import {dayPhase} from './agent-day.js'
 import {studioSky} from './social-live.js'
 import {visitorGhost} from './visitor-ghost.js'
+import {craftedStage} from './crafted.js'
 
 const {sin,cos,min,max,hypot,atan2,PI}=Math
 const {smoothstep:step,damp,clamp}=T.MathUtils
@@ -80,38 +81,103 @@ function settle(r,start,u){
 function close(a,b){
  return a!==b&&!a.walking&&!b.walking&&a.p.place===b.p.place&&a.p.place!=='entry'&&range(a.root.position,b.root.position)<=hearing
 }
-function gesture(g,t,dt,all,quiet){
- const r=g.actor.tagRig,peer=all.get(g.peer),wave=t-g.wave,elapsed=t-g.talk
- const hi=quiet?0:step(wave,0,.4)*(1-step(wave,1.02,1.56))
- const talking=step(elapsed,0,.25)*(1-step(elapsed,g.length-.42,g.length))
- const interest=max(hi,talking,step(t-g.look,-.17,.12)*(1-step(t-g.look,3.2,4.35)))
- const lotus=g.pose==='meditate',desk=g.pose==='work',standing=g.pose==='idle'
- let yaw=0
- if(peer&&close(peer,g)){
-  const a=g.root.position,b=peer.root.position
-  yaw=clamp(direction(atan2(b.x-a.x,b.z-a.z)-g.root.rotation.y),-.94,.94)
+const chance=(slot,seed)=>{const x=sin(slot*127.1+seed*311.7)*43758.5453;return x-Math.floor(x)}
+const eyeLine={idle:1.6,work:1.22,sit:1.22,meditate:.78}
+// Without a conversation, notice whoever is closest every now and then.
+function neighbour(g,all){
+ let best=null,d=hearing
+ for(const q of all.values())if(close(q,g)){
+  const gap=range(g.root.position,q.root.position)
+  if(gap<d){d=gap;best=q}
  }
- const time=t+g.phase
- g.turn=damp(g.turn,interest*yaw,5,dt)
- g.listen=damp(g.listen,interest,5,dt)
- r.neck.rotateY(g.turn*.42)
- r.cervical.rotateY(g.turn*.37)
- r.skull.rotateY(g.turn*.21)
- r.neck.rotateX(g.listen*((desk?-.27:lotus?-.19:-.05)+.043*sin(5.13*time)))
- r.skull.rotateZ(g.listen*.044*sin(2.34*time))
+ return best
+}
+// Where a hand goes while its owner speaks, waves, or touches their heart.
+function move(r,m,x,y,z,turn,amount,desk){
+ const wrist=v3(x,y,z).lerp(m.hand.p,1-amount)
+ reach(r,m,wrist,held(m).slerp(turn,amount),v3(m.s*.58,-.9,-.4),desk&&amount<.12,false,.24*amount)
+}
+// Everything a person does because of somebody else. While their hands are
+// busy with an activity, only the face and the turn of the head answer.
+function gesture(g,t,dt,all,quiet,busy=false){
+ const r=g.actor.tagRig,time=t+g.phase,wave=t-g.wave,elapsed=t-g.talk
+ const lotus=g.pose==='meditate',desk=g.pose==='work',standing=g.pose==='idle'
+ const talking=step(elapsed,0,.25)*(1-step(elapsed,g.length-.42,g.length))
+ // Friends wave for longer, then rest the hand on the heart.
+ const length=g.warm?2.15:1.5
+ const hi=step(wave,0,.42)*(1-step(wave,length-.35,length+.3))
+ const heart=g.warm&&!quiet?step(wave,length-.3,length+.4)*(1-step(wave,4.1,5)):0
+ let peer=all.get(g.peer),interest=0
+ if(peer&&close(peer,g)){
+  const said=t-peer.talk<peer.length+.7?peer.length+.6:3.2
+  interest=max(hi,heart,talking,step(t-g.look,-.17,.2)*(1-step(t-g.look,said,said+1.2)))
+ }
+ if(interest<.02){
+  const slot=Math.floor(time/5.3),u=time/5.3-slot
+  peer=neighbour(g,all)
+  if(peer&&chance(slot,g.phase+3)<(desk?.2:.55))interest=.8*step(u,.05,.16)*(1-step(u,.72,.86))
+ }
+ let yaw=0,pitch=0
+ if(peer){
+  const a=g.root.position,b=peer.root.position
+  yaw=clamp(direction(atan2(b.x-a.x,b.z-a.z)-g.root.rotation.y),-1.42,1.42)
+  pitch=atan2(eyeLine[g.pose]-(eyeLine[peer.pose]||1.5),max(.5,range(a,b)))
+ }
+ const goal=interest*yaw
+ g.turn=quiet?goal:damp(g.turn,goal,5,dt)
+ g.listen=quiet?interest:damp(g.listen,interest,5,dt)
+ // A standing body follows part of the way. Hands on a keyboard stay put.
+ const free=standing&&!busy?1:0,head=(busy?.55:1)-.24*free
+ r.spine.rotateY(g.turn*.1*free);r.ribs.rotateY(g.turn*.14*free)
+ const neck=clamp(g.turn*head,-1.02,1.02)
+ r.neck.rotateY(neck*.42)
+ r.cervical.rotateY(neck*.37)
+ r.skull.rotateY(neck*.21)
+ // Agree in short runs of two nods with a pause, never on a metronome.
+ const beat=Math.floor(time/2.7),u=(time/2.7-beat)/.46
+ const nods=quiet||talking>.1||u>1||chance(beat,g.phase)<.38?0:sin(PI*u)*(.5-.5*cos(4*PI*u))
+ const emphasis=quiet?0:talking*(.05*sin(time*3.1)+.034*sin(time*5.3))
+ r.neck.rotateX(g.listen*((desk?-.3:lotus?-.1:0)+pitch*.8+.12*nods)+emphasis)
+ r.skull.rotateZ(g.listen*(quiet?.03:.075*Math.tanh(3*sin(.61*time))))
  const face=r.skull.children[0]?.children[0]?.morphTargetInfluences
  if(face){
-  face[1]+=talking*(.072+.56*sin(time*11.63+.75*cos(time*8.15))**2)
-  face[2]=min(1,face[2]+.29*hi+.14*talking)
+  face[1]+=quiet?.12*talking:talking*(.072+.56*sin(time*11.63+.75*cos(time*8.15))**2)
+  face[2]=min(1,face[2]+.34*max(hi,heart)+(g.warm?.3*max(hi,heart):0)+.14*talking+.13*g.listen)
+  face[3]+=.5*hi+.22*nods+.25*talking*max(0,sin(time*2.3))
  }
- if(quiet||(!talking&&!hi))return
- const hand=r.limbs[0]
- const lift=hi||talking*(.37+.25*sin(time*4.23)+.11*cos(time*2.94))
- const y=standing?1.65:lotus?.86:1.28
- const wrist=hand.hand.p.clone().lerp(V(-.32+.054*sin(wave*12),y,.209),lift)
- reach(r,hand,wrist,[.036-lift*1.41,.402-lift*.27,.353*cos(wave*12)*lift],
-  V(-.58,-.84,-.44),desk&&lift<.12,false,.26*lift)
+ if(r.eyes&&peer){
+  // The eyes arrive before the head does, then rest on the other person.
+  r.eyes.x+=(clamp((goal-neck-g.turn*.24*free)*9,-3.3,3.3)+.18*r.eyes.x-r.eyes.x)*g.listen
+  r.eyes.y+=(.18*r.eyes.y-r.eyes.y)*g.listen
+ }
+ if(quiet||busy)return
+ const [right,left]=r.limbs,h=r.h
+ const shoulder=standing?1.42*h:lotus?.64:1.08
+ if(hi>.01){
+  // Elbow low, palm to the friend, hand rocking from the forearm.
+  const rock=sin(wave*(g.warm?10.4:11.6)),lift=g.warm?.1:.03
+  const a=.5*g.turn,c=cos(a),s=sin(a)
+  move(r,right,-.41*c-.05*rock+.15*s,shoulder+lift,.41*s*.6+.24*c,aim(-.1-.42*rock,1,.06,s,0,c),hi,desk)
+  if(g.warm&&!desk)move(r,left,.35,shoulder-.33,.29,aim(.55,-.05,.8,-.1,.9,.45),.85*hi,desk)
+ }
+ if(heart>.01){
+  move(r,right,.03,shoulder-.13,.185,aim(.93,.32,.1,0,-.1,-1),heart,desk)
+  r.neck.rotateX(.13*heart)
+ }
+ // Words take the hands over only as fast as a greeting lets go of them.
+ const words=talking*(1-max(hi,heart))
+ if(words<.01)return
+ // Open palms that rise on the stressed words. The hands take turns.
+ for(let i=0;i<2;i++){
+  if(desk&&i)break
+  const m=r.limbs[i],s=m.s
+  const share=.5+.5*Math.tanh(2.6*sin(time*.83+(i?PI:0)))
+  const lift=words*(.3+.62*share)*(.78+.22*sin(time*3.7+i))
+  const pulse=.035*sin(time*4.6+i*1.3)
+  move(r,m,s*(.2+.07*share),shoulder-.33+.13*share+pulse,.31+.05*share,aim(-s*.28,.3+.2*share,.9,-s*.5,.72,-.2),lift,desk)
+ }
 }
+const absorbed=new Set(['meditate','tea','coffee','cookie','snack','read','sketch'])
 function pose(g,now,time,dt,all,quiet){
  const {root,p}=g,r=g.actor.tagRig
  const dest=g.local||positionAt(p,now)
@@ -149,6 +215,13 @@ function pose(g,now,time,dt,all,quiet){
      const d=range(dest,q.root.position)
      if(d<distance){distance=d;g.peer=id}
     }
+    // Whoever is closest looks up, and a friend waves back.
+    const q=all.get(g.peer)
+    g.warm=!!g.kin?.has(g.peer)
+    if(q&&time-q.talk>q.length){
+     q.peer=p.id;q.look=g.wave+.1
+     if(g.warm){q.wave=g.wave+.35;q.warm=true}
+    }
    }
   }
   g.pose=dest.pose
@@ -164,7 +237,9 @@ function pose(g,now,time,dt,all,quiet){
  root.rotation.y+=(!old||gap>1||quiet)?yaw:yaw*(1-Math.exp(-dt*(dest.walking?13:9)))
  const speed=dest.walking?min(2.6,gap/dt):0
  const performing=activityPose(g,now,t,speed,quiet)
- if(!dest.walking&&!performing)gesture(g,time,dt,all,quiet)
+ // Focused desk work can be interrupted. A sip or a bite cannot, and
+ // meditation is left alone.
+ if(!dest.walking&&(!performing||!absorbed.has(active)))gesture(g,time,dt,all,quiet,performing&&active!=='focus')
  if(g.before){
   if(amount===1)g.before=null
   else {settle(r,g.before,amount);followHands(g)}
@@ -201,7 +276,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
  const world={chairs:{},props:{
   'bench4-book':{x:15.43,rev:1},'bench4-cup':{x:15.39,rev:1}
  },placed:{},shades:{}}
- const art=projectArt(room,world),activities=activityStage(room)
+ const art=projectArt(room,world),activities=activityStage(room),crafted=craftedStage(room,{world})
  function size(){
   const w=canvas.clientWidth,h=canvas.clientHeight
   if(!w||!h)return
@@ -243,7 +318,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   g.actor.dispose();g.book.removeFromParent()
   members.delete(id)
  }
- function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment){
+ function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[]){
   if(dead)return
   room.sky(replay?'sunset':dayPhase(serverNow),false,replay?null:studioSky(environment,serverNow))
   const now=performance.now()
@@ -276,9 +351,13 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    if(ready&&!relations.has(key)){
     for(const [id,to] of [[a,b],[b,a]]){
      const g=members.get(id)
-     if(g){g.wave=time+(id===a?0:.4);g.peer=to;g.look=g.wave}
+     if(g){g.wave=time+(id===a?0:.4);g.peer=to;g.look=g.wave;g.warm=true}
     }
    }
+  }
+  for(const [id,g] of members){
+   g.kin=new Set()
+   for(const [a,b] of friends)if(a===id)g.kin.add(b);else if(b===id)g.kin.add(a)
   }
   relations=links
   // Replaying a visit has its own sequence numbers. Scope animations to
@@ -304,6 +383,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   shown=incoming
   art.sync(projects,live,clubs,serverNow)
   activities.sync(live,projects,serverNow,replay)
+  crafted.sync(replay?[]:objects,environment?.lights?.on)
   ready=true
  }
  function eyes(id){
@@ -335,6 +415,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    if(g.p.place===location&&!g.walking)group.push(g)
   }
   activities.update(group,location,now,still.matches)
+  crafted.update(members)
   const elapsed=art.update(now,time)
   const printing=!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
   const shot=printing?'nozzle':place
@@ -380,7 +461,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   dead=true;cancelAnimationFrame(raf)
   resize.disconnect();window.removeEventListener('resize',size)
   for(const [id,g] of members)forget(id,g)
-  books.dispose();art.dispose();activities.dispose()
+  books.dispose();art.dispose();activities.dispose();crafted.dispose()
   renderer.dispose()
  }
  return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,resetLook:lens.resetLook,facing:lens.facing,predict,openView}
