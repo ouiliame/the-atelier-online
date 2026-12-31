@@ -6,6 +6,8 @@ import {environmentView,environmentSignal,refreshWeather} from './environment.js
 import {DurableObject} from 'cloudflare:workers'
 import {places,positionAt,planTrip,hearing,near} from '../viewer/game/town.js'
 import {availableSlot,stride} from './roam.js'
+import {record as publicEvent,collect,due,append,committed} from './world-log.js'
+import {WorldHistory} from './world-history.js'
 
 import {act,activity,observe,silent,stop,hints,finishActivities,everyday} from './lived-world.js'
 import {club,community,clubTurn,dropClubs,refreshClubs} from './clubs.js'
@@ -118,7 +120,12 @@ function release(p){
  delete p.pace
  p.place=null;p.slot=null;p.gid=null;p.trip=null
 }
+function depart(s,p){
+ if(p.place)publicEvent(s,'left',{who:p.id,place:p.trip?.from||p.place})
+ release(p)
+}
 function forget(s,id){
+ depart(s,find(s,id))
  dropClubs(s,find(s,id))
  dropPieces(s,id)
  dropMaker(s,id)
@@ -139,16 +146,23 @@ function openSlot(s,p,place){
 function arrive(s,p,now,manual=true){
  const slot=openSlot(s,p,byId.get('entry'))
  if(slot===-1)return false
+ const entering=!p.place
  release(p)
  p.place='entry';p.slot=slot;p.touched=p.enteredAt=now
  if(manual)p.lastSeen=now
+ if(entering)publicEvent(s,'arrived',{who:p.id,place:p.place})
  return true
 }
 function gather(s,now){
  const settled=new Map(),groups=[]
  for(const p of s.profiles){
-  if(!active(p,now)||!byId.get(p.place)?.spots[p.slot]){release(p);continue}
-  if(p.trip&&now>=p.trip.end)p.trip=null
+  if(p.trip&&now>=p.trip.end){
+   // An action can move someone to another seat in the same place.
+   if(p.trip.from!==p.place&&active(p,p.trip.end))
+    publicEvent(s,'walked-to',{who:p.id,place:p.place},p.trip.end)
+   p.trip=null
+  }
+  if(!active(p,now)||!byId.get(p.place)?.spots[p.slot]){depart(s,p);continue}
   if(p.trip||p.place==='entry'){p.gid=null;continue}
   if(!settled.has(p.place))settled.set(p.place,[])
   settled.get(p.place).push(p)
@@ -208,9 +222,10 @@ function prune(s,now){
   if(dormant(p)<=now){forget(s,p.id);continue}
   pruneBook(s,p,now)
   if(p.code?.expires<=now)delete p.code
-  if(p.agent?.expires<=now)delete p.agent
  }
+ // End a completed walk against the credential that was valid at arrival.
  gather(s,now)
+ for(const p of s.profiles)if(p.agent?.expires<=now)delete p.agent
 }
 function snapshot(s,me,after,now){
  const friends=[],incoming=[],outgoing=[],nearby=[]
@@ -383,6 +398,7 @@ function connect(s,p,q,now,manual=false){
  }else if(p.blocked?.includes(q.id)||q.blocked?.includes(p.id))return fail(409,'Declined.')
  p.links.push(q.id)
  if(q.links.includes(p.id)){
+  publicEvent(s,'friendship-accepted',{who:p.id,with:[q.id],place:p.place})
   for(const [a,b] of [[p,q],[q,p]])record(s,a,now,'friend','Became friends with '+b.name+'.',[b],manual?'visit':'routine')
  }
  return ok()
@@ -427,6 +443,9 @@ function contribute(s,p,body,now,chat,source='visit'){
   record(s,p,now,'part',text,[],source)
   if(project.parts.length===site.prompts.length){
    project.completedAt=now
+   const authors=[...new Set(project.parts.map(part=>part.id))].filter(id=>!find(s,id)?.human)
+   const who=p.human?authors.find(id=>find(s,id)?.place):p.id
+   publicEvent(s,'project-finished',{who,with:authors,place:project.place,ref:project.kind})
    finished(s,project,now,source)
    rewardProject(s,project,now)
    s.projects=s.projects.filter(q=>q!==project)
@@ -450,9 +469,9 @@ function populate(s,now){
   const {routine,...fields}=h
   const p={...fields,id:random(12),lastSeen:0,links:[]}
   for(let n=2;s.profiles.some(q=>q.name.toLowerCase()===p.name.toLowerCase());n++)p.name=h.name+' '+n
-  if(!arrive(s,p,now,false))break
-  moveIn(p,routine,now,true,2300+i*4000)
   s.profiles.push(p)
+  if(!arrive(s,p,now,false)){s.profiles.pop();break}
+  moveIn(p,routine,now,true,2300+i*4000)
  }
 }
 function residence(s,p,body,now){
@@ -471,7 +490,7 @@ function residence(s,p,body,now){
   stop(s,p,now)
   p.paused=was
   delete p.resident
-  if(!visiting(p,now))release(p)
+  if(!visiting(p,now))depart(s,p)
  }
  return ok()
 }
@@ -482,7 +501,7 @@ function residence(s,p,body,now){
 // Never serialize all residents, paths and links into a single KV value.
 function rows(s){
  return new Map([
-  ['clock',{environment:s.environment,cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
+  ['clock',{historyDue:s.historyDue,environment:s.environment,cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
   ['chat',s.messages],
   ...s.clubs.map(c=>['club/'+c.id,c]),
   ...s.profiles.map(p=>['member/'+p.id,p]),
@@ -497,6 +516,7 @@ export class SocialRoom extends DurableObject{
   const stored=new Map(kv.list({end:'~'})),clock=stored.get('clock')
   const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],pieces:[],objects:[],crafts:stored.get('crafts'),
    before:new Map(Array.from(stored,([key,row])=>[key,JSON.stringify(row)]).filter(([key])=>key<'~'))}
+  s.historyDue=clock?.historyDue
   books(s,kv,stored)
   for(const [key,row] of stored){
    if(key.startsWith('club/'))s.clubs.push(row)
@@ -525,12 +545,28 @@ export class SocialRoom extends DurableObject{
  save(s,now){
   gather(s,now)
   refreshClubs(s,active)
+  const store=this.ctx.storage
+  collect(s)
+  const logging=store.sql&&due(s,now)
+  if(logging)this.history??=new WorldHistory(store)
+  const persist=()=>{
+   if(logging)append(store.sql,s,now)
+   return this.persist(s,now,logging)
+  }
+  const next=logging?store.transactionSync(persist):persist()
+  if(logging)committed(s)
+  if(logging||s.redact)this.history?.clear()
+  if(next)this.ctx.waitUntil(store.setAlarm(next))
+ }
+ persist(s,now,logging){
   let next=s.messages.length?s.messages[0].at+RETENTION:Infinity
   for(const p of s.profiles)next=Math.min(next,dormant(p),p.code?.expires??Infinity,p.agent?.expires??Infinity,
-   deadline(p,now),p.doing?.end??Infinity,p.expire??Infinity)
+   deadline(p,now),p.doing?.end??Infinity,p.expire??Infinity,
+   !p.human&&p.trip&&p.trip.from!==p.place?p.trip.end:Infinity)
   for(const c of s.clubs)next=Math.min(next,c.endsAt||c.start+14*DAY)
   for(const plan of s.plans)next=Math.min(next,plan.expires)
   next=Math.min(next,craftWake(s))
+  next=Math.min(next,s.historyDue??Infinity)
   const schedule=next!==Infinity&&(!s.alarm||next<s.alarm)
   if(schedule)s.alarm=next
   const dirty=rows(s),removed=[]
@@ -540,18 +576,22 @@ export class SocialRoom extends DurableObject{
   }
   if(dirty.size||removed.length||s.dirtyBooks.size){
    const store=this.ctx.storage
-   store.transactionSync(()=>{
+   const write=()=>{
     for(const [key,row] of s.dirtyBooks)row?store.kv.put(key,row):store.kv.delete(key)
     for(const key of removed)store.kv.delete(key)
     for(const [key,row] of dirty)store.kv.put(key,row)
-   })
+   }
+   if(logging)write()
+   else store.transactionSync(write)
+   if(removed.some(key=>key.startsWith('member/')))s.redact=true
   }
-  if(schedule)this.ctx.waitUntil(this.ctx.storage.setAlarm(next))
+  if(schedule)return next
  }
  async alarm(){
   const now=Date.now(),s=this.read(now)
   delete s.alarm
-  refreshWeather(this,s,now)
+  // An empty room's retention alarm should not restart live weather.
+  if(s.profiles.length||!s.historyDue||s.historyDue>now)refreshWeather(this,s,now)
   let job
   const due=s.profiles.filter(p=>p.resident&&deadline(p,now)<=now).sort((a,b)=>a.resident.next-b.resident.next)
   for(const p of due){
@@ -631,6 +671,11 @@ export class SocialRoom extends DurableObject{
  async fetch(request){
   const url=new URL(request.url)
   const action=url.pathname.match(/^\/api\/rooms\/atelier\/([a-z]+)$/)?.[1]
+  if(action==='history'){
+   if(request.method!=='GET')return fail(405,'Unsupported method.')
+   this.history??=new WorldHistory(this.ctx.storage)
+   return this.history.read(url.searchParams,Date.now())
+  }
   if(!actions.has(action))return fail(404,'Unknown room action.')
   const state=action==='state'
   const readOnly=state||action==='journal'||action==='questions'||action==='object'
@@ -774,6 +819,7 @@ export class SocialRoom extends DurableObject{
     p={id:random(12),owner:hash,lastSeen:0,links:[]}
     s.profiles.push(p)
    }
+   if(p.historyTag&&p.name!==fields.name){delete p.historyTag;s.redact=true}
    Object.assign(p,fields)
   }
   if(!p)return fail(403,'Create a profile first.')
@@ -798,6 +844,10 @@ export class SocialRoom extends DurableObject{
   if(action==='revoke'){
    delete p.agent
    delete p.code
+   if(!p.resident)depart(s,p)
+   // A future visit or resident turn gets an unrelated history identity.
+   delete p.historyTag
+   s.redact=true
   }
   if(action==='leave')forget(s,p.id)
   if(action==='friend'||action==='unfriend'){

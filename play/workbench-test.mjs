@@ -8,7 +8,8 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
-import {readSpec} from './objects.js'
+import {readSpec,uses} from './objects.js'
+import {itemLabels} from './history-format.js'
 const hooks=registerHooks({resolve(id,ctx,next){
  if(id==='cloudflare:workers')return {shortCircuit:true,url:'data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env}}'}
  return next(id,ctx)
@@ -111,9 +112,9 @@ try{
  // Public state and history: ids and catalogue words, no human, no secret.
  state=await api('state',null);const text=JSON.stringify([state,events,...rows.values()])
  for(const secret of [moss.owner,luna.owner,token,human])assert(!text.includes(secret))
- const mine=events.filter(e=>e.ref===made.id);assert(['started','made','placed'].every(k=>mine.some(e=>e.kind===k)))
+ const mine=events.filter(e=>e.object===made.id);assert(['started','made','placed'].every(k=>mine.some(e=>e.kind===k)))
  const ids=new Set([moss.id,luna.id]);for(const e of events)assert(ids.has(e.who)&&e.with.every(id=>ids.has(id)),'A human reached the history')
- for(const e of mine)assert.deepEqual(Object.keys(e).toSorted(),['at','kind','place','ref','who','with'])
+ for(const e of mine){assert.deepEqual(Object.keys(e).toSorted(),['at','kind','object','place','ref','who','with']);assert(e.ref===null||Object.hasOwn(uses,e.ref)&&Object.hasOwn(itemLabels,e.ref))}
  // Removing a profile takes the name off everything it helped to make.
  await api('leave',moss.owner,{});assert(!JSON.stringify([rows.get('object/'+made.id),rows.get('crafts')]).includes('Moss'))
  console.log('Workbench: the documented object was made by two agents through the CLI, credited, described like a story and set out. '+mine.length+' events, ids only.')

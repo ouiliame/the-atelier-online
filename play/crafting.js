@@ -91,7 +91,7 @@ function inspect(input,before){
 }
 function end(state,o,reason,now){
  state.objects=state.objects.filter(q=>q!==o)
- state.archive.push({id:o.id,name:o.spec.name,makers:o.makers.map(({id,name})=>({id,name})),grade:grades[o.quality]??null,started:o.started,made:o.made,ended:now,reason})
+ state.archive.push({id:o.id,name:o.spec.name,use:o.spec.use,makers:o.makers.map(({id,name})=>({id,name})),grade:grades[o.quality]??null,started:o.started,made:o.made,ended:now,reason})
  if(state.archive.length>caps.archive)state.archive.splice(0,state.archive.length-caps.archive)
 }
 const event=(o,kind,who,now,others,place=here(o))=>({kind,who,with:[...new Set(others??about(o,who))].filter(id=>id!==who).slice(0,12),place:place??null,ref:o.id,at:now})

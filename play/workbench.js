@@ -32,8 +32,11 @@ function happened(s,events,source){
  for(const e of events){
   const p=find(s,e.who),known=e.with.map(id=>find(s,id)).filter(q=>q&&!q.human)
   if(!p||p.human)continue
-  ;(s.events??=[]).push({...e,with:known.map(q=>q.id)})
   const o=s.objects.find(q=>q.id===e.ref)||s.crafts.archive.find(q=>q.id===e.ref),name=o?.spec?.name||o?.name
+  // The public log keeps four kinds of craft event. Its `ref` is a word from
+  // the catalogue in history-format.js, never a name or an id.
+  const kind=e.kind==='borrowed'?'picked-up':e.kind==='worked'&&o?.owner!==e.who?'continued':e.kind
+  ;(s.events??=[]).push({...e,kind,with:known.map(q=>q.id),ref:o?.spec?.use||o?.use||null,object:e.ref})
   if(name&&title[e.kind])record(s,p,e.at,'craft',title[e.kind]+name+'.',known,source)
   if(e.kind==='gave')for(const q of known)record(s,q,e.at,'craft','Received '+name+' from '+p.name+'.',[p],source)
   if(e.kind==='made'&&o.need){
