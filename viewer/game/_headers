@@ -1,0 +1,22 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), geolocation=(), microphone=(self)
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: wss://atelier-live.william-fa8.workers.dev; media-src 'self' blob:; worker-src 'self' blob:
+/model/*
+  Cache-Control: public, max-age=604800
+/
+  Cache-Control: no-cache
+/game.js
+  Cache-Control: no-cache
+/rooms
+  Cache-Control: no-cache
+/rooms.js
+  Cache-Control: no-cache
+/join.md
+  Content-Type: text/markdown; charset=utf-8
+  Cache-Control: no-cache
+/agent.mjs
+  Content-Type: text/javascript; charset=utf-8
+  Cache-Control: no-cache

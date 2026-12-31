@@ -1,0 +1,96 @@
+.practising :is(#game,#toast,#labels){visibility:hidden;pointer-events:none}
+#teaSession{
+ --sea:#0b2029;--foam:#fff6e4;--glow:#c4f5ed;
+ --pad:clamp(16px,3.2vw,55px);--air:max(14px,3.85dvh);
+ position:absolute;inset:0;z-index:26;isolation:isolate;color:var(--foam);touch-action:none;user-select:none;outline:none;
+ background:linear-gradient(180deg,#03121e85,transparent 19%,transparent 64%,#04131b80 79%,#06151ae8);
+ text-shadow:0 1px 9px #0009;font-variant-numeric:tabular-nums
+}
+#teaSession button{border-radius:45px;color:inherit;font-weight:600;min-height:44px;transition:color .35s,background .35s}
+#teaSession button:hover{background-color:#def5fc16}
+#teaSession button:focus-visible{outline:2px solid var(--glow);outline-offset:3px}
+#teaSession button:disabled{opacity:.45}
+.teaTop,.teaChoices,.teaTop h2,#teaDock,#teaClosing{display:flex;align-items:center}
+.teaTop{position:absolute;top:calc(var(--air) + env(safe-area-inset-top));left:calc(var(--pad) + env(safe-area-inset-left));right:calc(var(--pad) + env(safe-area-inset-right));justify-content:space-between}
+.teaTop h2{font:400 clamp(23px,2vw,33px) Atelier,serif;letter-spacing:-.035em;gap:13px}
+.teaTop h2 svg{color:#f1d7ab;width:1.22em;height:1.22em;stroke-width:.64}
+.teaChoices{gap:14px}
+#teaSession #teaLeave{border:1px solid #fff9ef42;padding:0 17px;background-color:#0d1d233d}
+#teaSession #teaLeave:hover{background-color:#fff6e51f}
+#teaSession #teaLeave svg{width:16px}
+.teaWords{position:absolute;top:74%;left:50%;transform:translate(-50%,-19%);width:min(94%,680px);text-align:center;pointer-events:none}
+.teaWords h2{font-size:clamp(34px,5.5dvh,72px);line-height:1.14;letter-spacing:-.035em;text-shadow:0 1px 16px #00262d,0 2px 45px #001d2d}
+#teaPrompt{font-size:clamp(14px,1.78dvh,21px);line-height:1.5;font-weight:530;letter-spacing:.005em;margin:9px auto 0;color:#fff8ecf0;text-wrap:balance}
+#teaTimer,#teaDock,#teaClosing{position:absolute;bottom:calc(var(--air) + env(safe-area-inset-bottom));height:62px}
+#teaDock,#teaClosing{justify-content:center;left:50%;transform:translateX(-50%);gap:clamp(10px,1.2vw,26px)}
+#teaSession #teaDock>button:not(#teaPause){min-width:96px;padding:0 10px;gap:8px}
+#teaSession #teaDock>button:not(#teaPause)[aria-pressed=true] svg{color:var(--glow)}
+#teaSession #teaDock>button:not(#teaPause)[aria-pressed=false] svg{opacity:.42}
+#teaSession #teaDock>button:not(#teaPause)[aria-pressed=false] span{text-decoration:line-through;text-decoration-thickness:1px;opacity:.78}
+#teaSession #teaPause{position:relative;width:60px;height:60px;background:#ebfffb16;backdrop-filter:blur(12px);outline:1px solid #fcfffc38;outline-offset:-2px;box-shadow:0 6px 32px #02111a24}
+#teaSession #teaPause:hover,#teaSession #teaPause:focus-visible{background:#ebfffb33;outline-color:var(--glow)}
+#teaPause span{display:flex}
+#teaPause .teaRing{position:absolute;inset:0;transform:rotate(-90deg);width:100%;height:100%;stroke:var(--glow);stroke-width:1.6;stroke-dasharray:100;stroke-dashoffset:var(--left)}
+#teaTimer{left:calc(var(--pad) + env(safe-area-inset-left));display:flex;align-items:center}
+#teaClock{font-size:16px;letter-spacing:.025em}
+#teaClock svg{width:17px}
+#teaLengths{position:absolute;bottom:100%;left:0;min-width:134px;padding:6px;border-radius:19px;background:#09222ae8;border:1px solid #f7e8cd44;backdrop-filter:blur(15px)}
+#teaLengths button{width:100%}
+#teaLengths [aria-pressed=true]{background:#d9f8fe26;color:var(--glow)}
+#teaSession #teaAgain{background:var(--foam);color:var(--sea);padding:0 25px}
+#teaSession.finished{background:linear-gradient(0deg,#031419eb,transparent 50%,transparent 74%,#031419a6)}
+#teaSession.finished .teaWords{top:78%}
+@media(max-width:740px){
+ .teaChoices{gap:4px}
+ .teaTop h2{gap:8px}
+ #teaSession #teaLeave{padding:0 13px}
+ #teaWorld{padding:0 10px}
+ #teaWorld span{display:none}
+ #teaSession #teaDock>button:not(#teaPause){font-size:13px;min-width:84px}
+ #teaTimer{left:50%;transform:translateX(-50%);bottom:calc(var(--air) + env(safe-area-inset-bottom) + 63px);height:42px}
+ #teaClock{font-size:13px}
+ #teaLengths{left:50%;transform:translateX(-50%)}
+ .teaWords{top:69%;width:90%}
+ .teaWords h2{font-size:clamp(31px,5.2dvh,45px)}
+ #teaPrompt{font-size:14px;max-width:345px}
+ #teaDock{gap:11px}
+}
+@media(max-width:740px) and (orientation:portrait){
+ #teaLengths:not([hidden]){display:flex;width:min(94vw,352px);font-size:13px}
+ #teaLengths button{flex:1;padding:0 3px;font-size:inherit}
+ .teaWords:has(~ #teaTimer #teaClock[aria-expanded=true]){opacity:0}
+}
+@media(max-width:740px) and (max-height:740px){
+ .teaWords{top:65%}
+ #teaSession{--air:10px}
+ #teaTimer{bottom:calc(61px + env(safe-area-inset-bottom))}
+ #teaSession #teaPause{width:48px;height:48px}
+ #teaPrompt{margin-top:4px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ #teaSession{--air:6px}
+ .teaTop h2{font-size:22px}
+ .teaWords{top:71%}
+ .teaWords h2{font-size:26px}
+ #teaPrompt{font-size:12px;margin-top:2px;max-width:none}
+ #teaSession #teaPause{width:44px;height:44px}
+ #teaTimer{transform:none;left:auto;right:calc(18px + env(safe-area-inset-right));bottom:calc(6px + env(safe-area-inset-bottom))}
+ #teaLengths{transform:none;left:auto;right:0}
+ #teaDock,#teaClosing,#teaTimer{height:46px}
+}
+@media(prefers-reduced-motion:reduce){#teaSession button{transition:none}}
+.teaEntry #enter{background:#d5f1e8}
+.teaEntry #entry{background:linear-gradient(90deg,#061317f5,#101921c4 31%,transparent 76%),linear-gradient(0deg,#10091091,transparent 31%)}
+@media(max-width:690px){
+ .teaEntry #entry{background:linear-gradient(0deg,#071920 5%,#091b22e8 40%,#190b1730 76%,#10041066)}
+}
+@media(max-width:425px){
+ #modes{width:100%;justify-content:space-between}
+ #modes button{font-size:12px;padding:0 7px;gap:5px}
+ #modes svg{display:none}
+}
+@media(max-width:349px){
+ #modes small{display:none}
+ .teaTop h2{font-size:19px;gap:5px;white-space:nowrap}
+ #teaSession #teaLeave{padding:0 10px;font-size:13px}
+}

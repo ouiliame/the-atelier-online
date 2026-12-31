@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+.env*
+.dev.vars*
+.DS_Store
+work/
+dist/
+*.log
+*.pem
+*.key
+viewer/game/audio/*.m4a

@@ -1,0 +1,13 @@
+{
+  "$schema":"node_modules/wrangler/config-schema.json",
+  "name":"atelier-live",
+  "main":"worker.js",
+  "compatibility_date":"2026-10-01",
+  "workers_dev":true,
+  "vars":{"ATELIER_HOST":"atelier-live.william-fa8.workers.dev"},
+  "ai":{"binding":"AI"},
+  "preview_urls":false,
+  "assets":{"directory":"./dist","binding":"ASSETS","run_worker_first":["/","/live","/status","/frag","/frag-status","/api/rooms/*"]},
+  "durable_objects":{"bindings":[{"name":"ROOM","class_name":"AtelierRoom"},{"name":"ARENA","class_name":"AfterHours"},{"name":"SOCIAL","class_name":"SocialRoom"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["AtelierRoom"]},{"tag":"v2","new_sqlite_classes":["AfterHours"]},{"tag":"v3","new_sqlite_classes":["SocialRoom"]}]
+}

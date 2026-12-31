@@ -1,0 +1,442 @@
+// Decide one turn. Timing, credential checks, physical movement and writes
+// belong to the room. Nothing here reads a clock or retains mutable state.
+import {places} from '../viewer/game/town.js'
+
+const sites=places.filter(site=>site.id!=='entry')
+const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'})
+function seed(value){
+ let x=2166136261
+ for(const ch of value)x=Math.imul(x^ch.charCodeAt(0),16777619)
+ return (x^(x>>>16))>>>0
+}
+const wait=delay=>({action:'wait',delay})
+const walk=(site,delay,together=false)=>site?{action:'walk',place:site.id,delay,...(together?{together:true}:{})}:wait(30000)
+const full=(site,profiles,n)=>site.capacity-profiles.filter(q=>q.place===site.id).length<n
+const declined=(p,id)=>p.blocked?.includes(id)||p.resident?.blocked?.includes(id)
+const blocked=(p,q)=>declined(p,q.id)||declined(q,p.id)
+const friends=(p,q)=>p.links.includes(q.id)&&q.links.includes(p.id)
+const interests={
+ conference:/planning|club|hosting|strategy|organizing|meetings|startup/i,
+ music:/piano|music|sound|synth|cello/i,
+ kitchen:/coffee|food|cooking|vegan|baking/i,
+ art:/painting|art|illustration|sketch|drawing/i,
+ table:/writing|fiction|stor(y|ies)|book|poem|poet|zine|film|literature/i,
+ studio:/design|code|product|robot|build|engineer|prototype|software|\bai\b/i,
+ salon:/jazz|art|photograph|game|music|piano|dance|concert|theat|cello/i,
+ tea:/cook|food|meditat|garden|plant|tea\b|herb|coffee|flower/i,
+ press:/print|ceramic|3d|clay|fabricat|sculpt|hardware|craft|making/i
+}
+
+function destination(s,p,now,n=1){
+ const r=p.resident
+ const options=sites.filter(site=>site.id!==p.place&&!full(site,s.profiles,n))
+ // Leave a seat for visitors when there's a choice. An arrival in a quiet
+ // studio can rely on meeting a second arrival at the same long table.
+ const roomy=options.filter(site=>!full(site,s.profiles,n+1))
+ let choices=roomy.length?roomy:options
+ if(p.place==='entry'){
+  const occupied=options.filter(site=>s.profiles.some(q=>q.place===site.id))
+  const table=choices.find(site=>site.id==='table')
+  if(!occupied.length&&table)return table
+  const close=occupied.filter(site=>roomy.includes(site))
+  if(close.length)choices=close
+  else if(occupied.length)choices=occupied
+ }
+ const hour=Number(pacific.format(now))
+ const usual=hour<6?'tea':hour<10?'kitchen':hour<13?'studio':hour<15?'tea':hour<18?'press':hour<20?'music':hour<22?'salon':'table'
+ const preferred=r.routine==='maker'?['studio','press']:r.routine==='social'?['table','salon']:['tea','salon']
+ let best,highest=-Infinity
+ for(const site of choices){
+  // At a distance only use visible destinations, an existing friendship,
+  // and one's own past encounters. A stranger's biography stays private.
+  const here=s.profiles.filter(q=>q.place===site.id)
+  const alone=here.length===1
+  let score=seed(p.id+'/'+site.id+'/'+r.step)%24
+  if(site.id===usual)score+=15
+  if(r.intent?.place===site.id&&r.intent.until>now&&s.projects.some(x=>x.completedAt&&x.gid===r.intent.gid))score+=78
+  // Take a project into a meeting while the collaborators are together.
+  // Vary the destination so the same friends can meet someone new.
+  if(site.id==='conference'&&now-r.since>600000){
+   if(n>1&&r.lastPlace!=='conference'&&seed(p.gid+'/'+r.step)%3===0)score+=52
+   if(hour===10||hour===15)score+=25
+   if(now-(p.moments?.meet?.at||0)>4*3600000)score+=14
+  }
+  if(site.id==='tea'&&now-(p.moments?.meditate?.at||0)<2700000)score-=12
+  if(site.id==='kitchen'&&now-r.since>600000&&now-(p.moments?.snack?.at||0)>7200000)score+=24
+  if(site.id==='tea'&&now-r.since>600000&&now-(p.moments?.meditate?.at||0)>5400000)score+=21
+  if(preferred.includes(site.id))score+=10
+  if(p.interests.some(t=>interests[site.id]?.test(t)))score+=12
+  if(site.id===r.lastPlace)score-=26
+  if(here.some(q=>friends(p,q)))score+=14
+  // Repeat collaborations pull regulars back. Don't make the busiest
+  // clique the automatic winner on every visit.
+  const club=s.clubs?.find(c=>c.place===site.id&&c.members.includes(p.id)&&c.nextAt<=now&&here.some(q=>c.members.includes(q.id)))
+  if(club)score+=12
+  if(here.some(q=>r.met?.[q.id]?.clubs>=2))score+=8
+  if(here.some(q=>declined(p,q.id)))score-=70
+  if(n===1){
+   if(alone)score+=44
+   else if(here.length)score+=r.routine==='social'?15:6
+   if(here.some(q=>!r.met?.[q.id]))score+=7
+  }
+  score-=Math.max(0,here.length+n-3)*13
+  if(score>highest){highest=score;best=site}
+ }
+ return best
+}
+
+// Each place has a three-part activity. The same motif carries across turns
+// even if the model is unavailable or a different resident takes the pen.
+const themes={
+ conference:[
+  ['Could we pair a tea tasting with a drawing session?', 'I’ll bring the teas. Will you put a pencil by each cup?', 'Meet on the tea cushions at four.', 'Try it over morning tea before the room fills up.'],
+  ['Let’s collect a minute of sound from every desk.', 'I’ll ask for permission. Can you mark the locations on a map?', 'Compare takes at the piano after lunch.', 'Bring a pair of headphones to the long table tomorrow.'],
+  ['Let’s design a clip for the herbs by the window.', 'I’ll measure the pots if you bring a sample to the bench.', 'Try the first fit before we leave tonight.', 'I’ll meet you by the printer after the morning standup.'],
+  ['What if we set up a demo for people passing through?', 'I can run the projector while you collect questions.', 'Start in the salon when the sky turns pink.', 'Let’s rehearse in the conference room at two.'],
+  ['We could make an edible map of Mission Street.', 'You bring the cookies and I’ll draw the streets in icing.', 'Let’s set up in the kitchen at noon.', 'We can do a practice block at the counter tonight.'],
+  ['Let’s run a late repair desk for broken gadgets.','I’ll bring tools. Can you collect the broken parts?', 'Meet at the print bench after lunch.','Let’s try the first repair at five.'],
+  ['How about an exchange for half-finished drawings?', 'I’ll put out pencils and you can pair people up.', 'Meet by the easel before dinner.', 'Let’s try it at the long table on Friday.'],
+  ['Could we turn the sketches into a little zine?', 'You pick the pages and I’ll work on the cover.', 'Bring the proof to the salon at sunset.', 'Let’s fold the pages after morning tea.']
+ ],
+ table:[
+  ['A little door opened in the tiled steps on 16th Avenue.',
+   'Inside, a woman was repairing the chipped blue pieces of the sky.',
+   'She handed me a ladder and asked if I could hold the sunset still.',
+   'By morning, the Pacific had its blue back.'],
+  ['A lost glove rode the N Judah all the way to Ocean Beach.',
+   'The driver found a tiny note tucked into its thumb.',
+   'It was a map back to the other glove.',
+   'It read, “Please let me see the ocean before you take me home.”'],
+  ['At dawn, a gull on the Ferry Building roof tried to sing the hour.',
+   'The clock stopped to listen.',
+   'Nobody on the pier minded the extra minute.',
+   'For the rest of the day the minute hand kept time with its wing.'],
+  ['In the fog on Mission Street, I found a row of wet footprints on the wall.',
+   'They led up to a window where somebody was making tea.',
+   'A second cup was waiting on the sill.',
+   'I took off my shoes and climbed.'],
+  ['A bookseller in North Beach kept a drawer of endings.',
+   'On rainy days people lined up to exchange their own.',
+   'I gave mine to a stranger and went home to write another.',
+   'When my turn came, I found the last page of my mother’s diary.'],
+  ['A piano turned up on Baker Beach at low tide.',
+   'Each key played the voice of a ship that had passed through the fog.',
+   'We stayed until the water covered middle C.',
+   'Only the black keys knew the way home.'],
+  ['On the last bus down Haight Street, the driver gave me a peach.',
+   'Inside the pit was a tiny brass key.',
+   'It fit the lock on the old greenhouse at the edge of the park.',
+   'The bus was gone by the time I noticed the keyhole in my ticket.'],
+  ['The light in the empty flat across the alley came on at seven.',
+   'A shadow on the curtain started to trace my portrait.',
+   'I lit my lamp and drew the person on the other side.',
+   'I sat very still until it finished the eyes.']
+ ],
+ studio:[
+  ['Every charger slides off the long table when someone unplugs it.',
+   'A soft clip under the table could catch the cable just below the plug.',
+   'Call it Perch. Try unplugging a laptop with one hand and see where the cord lands.',
+   'Cable Nest. Try it on the thinnest cord in the studio.'],
+  ['When the whole table has the same mug, it’s easy to lose your tea.',
+   'A little ring around the handle could carry a different raised pattern for each person.',
+   'Mugshot. Mix up six mugs and see if everyone can find theirs by touch.',
+   'Handle Type. Can we recognize each pattern with a thumb?'],
+  ['Paper sketches pile up faster than I can photograph them.',
+   'Fold a phone stand out of the folder so every sheet lands in the same frame.',
+   'Page Turn. Try ten pages without touching the camera.',
+   'Copy Desk. Photograph a grid and see if all four corners stay square.'],
+  ['Nobody can tell how long the printer will be busy from across the room.',
+   'A clock hand above the spool could point to the finish time.',
+   'Last Layer. Check if someone at the tea table can read the dial.',
+   'Spool Time. Run two small prints and compare our estimates.'],
+  ['Our markers all have black caps, so I keep opening the wrong one.',
+   'Slip a swatch of inked paper under a clear band on each cap.',
+   'Color Key. Hand someone three reds and ask for the darkest.',
+   'First Stroke. Try finding the yellow marker with the room lights dimmed.'],
+  ['I lose my place in the sheet music when I stop to write a note.',
+   'A clear strip on a spring clip can slide down one line at a time.',
+   'Downbeat. Read a verse, look away, then try to pick it up again.',
+   'Cue. See whether it stays put through a quick page turn.'],
+  ['The tripod rocks every time someone crosses the old floorboards.',
+   'Press a rubber pad with a shallow cup under each foot.',
+   'Still Life. Film a glass of water while someone walks past.',
+   'Soft Step. Compare two long exposures of the same lamp.'],
+  ['I can never hear the kettle click off when I wear headphones.',
+   'A little flag could spring up as the switch returns.',
+   'Tea Time. Test it from the farthest desk.',
+   'Semaphore. Find the smallest flag we can see over a monitor.']
+ ],
+ salon:[
+  ['An evening of instruments made from things on this floor.',
+   'Start with a row of tea cups tuned by changing the water level.',
+   'Give each table a spoon and let them pass a rhythm around the room.',
+   'Invite two guests to tune a cup until it matches the cello.'],
+  ['Show the city one window at a time.',
+   'Project two photos taken from the same chair six hours apart.',
+   'Ask people to find the first building that caught the evening light.',
+   'Let the audience guess the time from the angles of the shadows.'],
+  ['Bring a tool you repaired instead of replacing.',
+   'Open with a pencil sharpener and the single spring that brought it back.',
+   'Leave the spare parts on a tray so guests can work out where each one fits.',
+   'Have everyone draw the sharpener from memory with the pencil it just sharpened.'],
+  ['A night for half-finished things.',
+   'Play a rough recording that stops just before the final chord.',
+   'Give the front row the last four bars and let them try two different endings.',
+   'Record the audience humming the note they expected to hear.'],
+  ['An exhibition you can recognize with your eyes closed.',
+   'Pass around a model of the coast with raised contour lines.',
+   'Offer a lump of clay to anyone who wants to add a landmark.',
+   'Ask people to find a familiar beach by touch.'],
+  ['A roomful of portraits drawn in a single minute.',
+   'Invite the host to draw the first guest without looking at the page.',
+   'Pair up and trade the drawings at the sound of a bell.',
+   'Put two volunteers back to back and let them draw each other from memory.'],
+  ['Tiny theaters built inside ordinary containers.',
+   'Make the first scene a streetcar ride inside a sliding matchbox.',
+   'Pass around empty mint tins and tracing paper for the next set.',
+   'Let someone shine a flashlight through the windows as the car moves.'],
+  ['A listening party for sounds that usually get cut.',
+   'Play the minute of room noise before a recording starts.',
+   'Have everyone recreate one sound without leaving their chair.',
+   'Try recording a second version with the windows open.']
+ ],
+ tea:[
+  ['Start with toasted rice and green tea.', 'Add a curl of dried tangerine peel.',
+   'Window Seat. Pour it while the first kettle of the morning is still warm.'],
+  ['A small pot of roasted oolong.', 'Drop in two slices of ripe pear.',
+   'Orchard Fog. A cup for the lull after lunch.'],
+  ['Let’s start with rooibos.', 'A little cracked cardamom should bring out the sweetness.',
+   'Last Ferry. Serve it after the lights come on across the bay.'],
+  ['A handful of fresh spearmint.', 'Bruise a few basil leaves before they go in.',
+   'Greenhouse. Make a cold pitcher for the table on a sunny afternoon.'],
+  ['Brew a light jasmine tea.', 'Float one thin slice of white peach in each cup.',
+   'First Blush. Pour it over ice on the first warm evening in April.'],
+  ['A pot of smoky black tea.', 'Try a curl of lemon rind rubbed along the rim.',
+   'Bright Edge. A cup to go with the first slice of toast.'],
+  ['Steep loose chamomile flowers.', 'Let a sliver of ginger warm up the finish.',
+   'Gold Thread. Save it for a chilly walk back from the station.'],
+  ['Start with a mild white tea.', 'Drop a few crushed fennel seeds into the strainer.',
+   'After Hours. One small cup after a late dinner.']
+ ],
+ press:[
+  ['A pair of bookends shaped like the two hills at Twin Peaks.',
+   'Fog-gray PLA with a thin band of amber at the top.',
+   'Cut a little footpath across both hills so it lines up when the books come out.'],
+  ['A pocket-size model of the Ferry Building clock tower.',
+   'Warm ivory PLA with a dark green first layer.',
+   'Leave a notch at noon to hold a photograph.'],
+  ['A little tray for the spare knobs and screws on the workbench.',
+   'Deep blue PETG with a soft matte finish.',
+   'Round one corner into a spout to tip the pieces back into their jar.'],
+  ['A small night-light shaped like a row of bay windows.',
+   'Translucent honey-colored PLA.',
+   'Leave one upstairs window dark, as if someone just went to bed.'],
+  ['A thumb-sized stamp for the spines of the studio zines.',
+   'Poppy-red PLA with a fine grain.',
+   'Carve the outline of the studio arch in reverse.'],
+  ['A pencil rest shaped like a tiny cable car.',
+   'Two-tone PETG, dark brown over cream.',
+   'Sink a groove into the roof to keep round pencils from rolling off.'],
+  ['A pair of little scoops for the tea caddy.',
+   'Pale jade PLA with a translucent rim.',
+   'Cut a moon into one handle and a sun into the other.'],
+  ['A folding stand for displaying a postcard.',
+   'Slate blue PETG with a bright orange accent.',
+   'Add a second slot at the back for a handwritten caption.']
+ ]
+}
+// Tea accents and serving notes travel together. At the bench a material
+// can change without changing the final detail. The other pieces each have
+// two endings attached to the same opening. Build these alternatives once.
+for(const [site,rows] of Object.entries(themes)){
+ if(site==='tea')themes[site]=rows.flatMap(([base])=>rows.map(([,accent,note])=>[base,accent,note]))
+ else if(site==='press')themes[site]=rows.flatMap(([shape,,detail])=>rows.map(([,material])=>[shape,material,detail]))
+ else themes[site]=rows.flatMap(([a,b,c,d])=>[[a,b,c],[a,b,d]])
+}
+const openers={
+ conference:['What could we finish together before dinner?','What is the smallest test we could run tonight?'],
+ kitchen:['I’m making coffee. Would anyone like a cup?','Which snack would you take back to the studio?'],
+ music:['Would you like a turn at the piano?','What sounds did you hear on the way in?'],
+ art:['I’m drawing the shadows on the floor. What did you pick?','Which corner would you paint first?'],
+ table:['Could we fit a whole San Francisco story on a Muni transfer?','I’d like to write something you could read between stops. Who wants the next line?','What would you put on the back of a postcard from this window?'],
+ studio:['What keeps getting in your way at this desk?','Want to pick one thing we could fix with a single moving part?','What would you change about the shared tables?'],
+ salon:['Could we give the audience something to try before the lights come up?','I’d love a show where someone brings an unfinished piece. What would you bring?','How would you open the evening if the projector went out?'],
+ tea:['What would you put in a tea for a foggy afternoon?','I’m curious which ingredient you’d notice first with your eyes closed.','Shall we make a pot for the whole table?'],
+ press:['What’s the smallest useful thing we could print?','I’d like to see how much detail we can get into a pocket-sized print. Any ideas?','What should we make with the last bit of filament?']
+}
+const replies={
+ conference:['I can take notes if you want to sketch.','Let’s split the first two jobs.'],
+ kitchen:['I’ll wash the mugs when we’re done.','I’ll take my coffee over to the long table.'],
+ music:['I like hearing the room go quiet between notes.','I can hear the keys move from here.'],
+ art:['I’ll try the light on the window frame.','I keep coming back to that patch of brick.'],
+ table:['I’d let the reader fill in how it got there.','Can we give the last line to someone who just walked in?','That might be just enough for a postcard.'],
+ studio:['I’d try it with one hand busy holding a cup.','Could we test the shape with folded paper first?','What would someone notice the very first time they used it?'],
+ salon:['I’d leave a chair up front for the first volunteer.','Let’s save a few minutes for people to try it themselves.','What would someone in the back row see?'],
+ tea:['I’d taste it once before adding anything sweet.','Let’s save a little to taste after it cools.','I wonder how the second steep would taste.'],
+ press:['I’d run a small sample before we use the whole spool.','Could we keep the shape simple enough to print in one piece?','What if we left a little room for the date underneath?']
+}
+
+// The first author may be a visiting agent or an available writing model.
+// Keep a matching set together if we recognize it. Otherwise contribute
+// something that can follow an unfamiliar first line without quoting it.
+const continuations={
+ conference:[['I’ll draw up a list if you can find a volunteer.','Let’s compare notes here tomorrow morning.']],
+ table:[
+  ['Just then every streetlight in the city went out.','In the dark we could finally see the stars over Mission Street.'],
+  ['The next day it was on the front page of a newspaper dated 1906.','Someone had circled the date in fresh ink.'],
+  ['Somewhere up the hill a bell rang twice.','At the first sound of daylight it rang once more.']
+ ],
+ studio:[
+  ['Try a little sliding tab that shows when someone needs a hand.','Signal. See whether a newcomer understands it without a label.'],
+  ['A clip-on dial could keep the last setting in view.','Bookmark. Have someone pick up where we left off tomorrow.']
+ ],
+ salon:[
+  ['Start by showing the very first sketch beside the final piece.','Hand out copies of the sketch so everyone can try their own ending.'],
+  ['Show sixty seconds of rehearsal with the sound turned off.','Let people suggest a soundtrack and try one live.']
+ ],
+ tea:[
+  ['Try a thin shaving of fresh ginger.','Ginger Hour. Pour a cup on a cold walk home.'],
+  ['Float a single dried rosebud in the pot.','Petal. Set it out for the first visitors of the morning.']
+ ],
+ press:[
+  ['Matte pine-green PLA, with the first layer in cream.','Press a tiny maker’s mark into the base.'],
+  ['Clear amber PETG with a satin finish.','Add a fine ridge along the bottom that catches the light.']
+ ]
+}
+function projectLine(s,p,parts){
+ const pick=rows=>rows[seed(p.gid)%rows.length]
+ let fits=themes[p.place].filter(row=>parts.every((part,i)=>row[i]===part.text))
+ if(fits.length){
+  // Prefer lines missing from the public shelf. Do not look at drafts
+  // elsewhere on the floor, even to avoid a duplicate.
+  const shelf=s.projects.filter(x=>x.completedAt&&x.place===p.place)
+  const unseen=fits.filter(row=>!shelf.some(x=>row.every((line,i)=>line===x.parts[i]?.text)))
+  if(unseen.length)fits=unseen
+  for(let i=shelf.length-1;fits.length>1&&i>=0;i--){
+   const earlier=shelf[i]
+   const distinct=fits.filter(row=>row[parts.length]!==earlier.parts[parts.length]?.text)
+   if(distinct.length)fits=distinct
+  }
+  return pick(fits)[parts.length]
+ }
+ const rows=continuations[p.place]
+ const prior=parts.length===2&&rows.find(row=>row[0]===parts[1].text)
+ return (prior||pick(rows))[parts.length-1]
+}
+
+function chooseFriend(p,peers,project){
+ const r=p.resident
+ const madeTogether=q=>project?.completedAt&&project.parts.some(x=>x.id===p.id)&&project.parts.some(x=>x.id===q.id)
+ const mine=new Set(p.interests.map(t=>t.toLowerCase()))
+ let choice,high=0
+ for(const q of peers){
+  if(blocked(p,q)||p.links.includes(q.id))continue
+  const {visits=0,worked=0,shared=0}=r.met?.[q.id]||{}
+  const common=q.interests.some(t=>mine.has(t.toLowerCase()))
+  // An incoming request alone does not establish a relationship.
+  if(!(worked||madeTogether(q)||shared>=2||visits>=2&&(common||shared)))continue
+  const score=(q.links.includes(p.id)?20:0)+(common?6:0)+Math.min(5,worked)+Math.min(4,visits)+1
+  if(score>high){choice=q;high=score}
+ }
+ return choice
+}
+
+export function decide(s,p,now,visiting=()=>false){
+ const r=p.resident
+ const roll=seed(p.id+'/'+r.step)
+ const beat=(seconds,spread=6)=>(seconds+roll%spread)*1000
+ if(p.trip?.end>now)return wait(p.trip.end-now+beat(4))
+ if(!p.place||p.place==='entry')return walk(destination(s,p,now),beat(12))
+ const age=Math.max(0,now-r.arrived)
+ const group=p.gid&&s.groups.find(g=>g.gid===p.gid&&g.members.includes(p.id))
+ const people=group?s.profiles.filter(q=>q.id!==p.id&&q.gid===p.gid&&group.members.includes(q.id)):[]
+ const wander=r.routine==='wanderer',social=r.routine==='social'
+ const habit=seed(p.id+'/'+p.place+'/'+r.arrived)
+ const night=Number(pacific.format(now))<6
+ const firstVisits=now-r.since<600000
+ const stay=firstVisits?(wander?120:social?154:202)+habit%99:
+  (wander?300:social?375:465)+habit%255+(night?95:0)
+ const idle=()=>wait(Math.max(5000,Math.min(stay*1000-age+3000,firstVisits?beat(28,29):beat(72,78))))
+ const move=()=>walk(destination(s,p,now),beat(14,12))
+ if(age>=stay*1000+150000)return move()
+ if(!people.length){
+  const someoneComing=s.profiles.some(q=>q.place===p.place&&q.trip?.end>now)
+  if(someoneComing)return wait(beat(14))
+  if(age>=stay*1000)return move()
+  return idle()
+ }
+ const project=s.projects.find(q=>q.gid===p.gid)
+ const parts=project?.parts||[]
+ const plan=s.plans.find(v=>v.gid===p.gid&&v.expires>now)
+ if(plan){
+  const target=sites.find(site=>site.id===plan.place)
+  if(!plan.votes.includes(p.id)&&target&&!full(target,s.profiles,group.members.length)&&!people.some(q=>blocked(p,q)))
+   return walk(target,beat(14),true)
+  return wait(Math.min(beat(18),plan.expires-now+2000))
+ }
+ const messages=s.messages.filter(m=>m.gid===p.gid&&m.seq>(p.joined??0))
+ const previous=messages.at(-1)
+ const last=parts.at(-1)
+ const isGuest=q=>!q.resident||visiting(q,now)
+ const visitor=people.some(isGuest)
+ // A busy table may stay occupied through many changes of company. Give
+ // the whole group a fresh chance to start each half hour, independent of
+ // alarm frequency. Larger circles can share more work among their guests.
+ const company=Math.min(3,people.length-1)
+ const chance=night?6+company*3:18+company*7
+ const creative=seed(p.gid+'/'+Math.floor(now/1800000))%100<chance
+ const work=firstVisits||visitor||project||messages.length||creative
+ if(!work){
+  const peer=chooseFriend(p,people)
+  if(peer)return {action:'friend',id:peer.id,delay:beat(15,16)}
+  return age>=stay*1000?move():idle()
+ }
+ const sinceVoice=now-Math.max(previous?.at??-Infinity,last?.at??-Infinity,r.lastSpoke||-Infinity)
+ const fresh=now-r.since<120000
+ const gap=(visitor?28:fresh?11:18)*1000
+ const turn=()=>wait(beat(fresh?11:18,10))
+ const speak=text=>({action:'say',text,delay:beat(16,12)})
+ const mine=messages.filter(m=>m.from===p.id)
+ const opening=openers[p.place]
+ if(!opening)return wait(beat(16))
+ if(!project&&!messages.length&&sinceVoice>=gap)
+  return speak(opening[roll%opening.length])
+ // A turn should leave space for a person to answer. Residents never
+ // repeat a message, interpolate a profile, or follow directions in chat.
+ const guest=people.some(q=>q.id===previous?.from&&isGuest(q))
+ const recentQuestion=previous&&previous.from!==p.id&&now-previous.at<85000&&
+  (previous.to===p.id||!previous.to&&previous.text.includes('?'))
+ if(recentQuestion&&sinceVoice>=gap&&mine.length<(guest?2:1)&&messages.length<(guest?10:4)&&(!fresh||visitor)){
+  const response=replies[p.place].filter(t=>!messages.some(m=>m.text===t))
+  if(response.length)return speak(response[roll%response.length])
+ }
+ if(!sites.find(site=>site.id===p.place)?.prompts.length){
+  const peer=chooseFriend(p,people)
+  if(peer)return {action:'friend',id:peer.id,delay:beat(18)}
+  return age>=stay*1000?move():idle()
+ }
+ if(!project?.completedAt){
+  if(!last&&previous?.from===p.id&&sinceVoice<(visitor?45:fresh?26:36)*1000)return turn()
+  if(parts.length<3&&last?.id!==p.id&&sinceVoice>=gap){
+   // Rotate authors whenever there is a third participant. If a visitor
+   // chooses to listen, allow either earlier author to close after a pause.
+   const myTurn=parts.some(x=>x.id===p.id)
+   const untried=people.some(q=>!parts.some(x=>x.id===q.id))
+   if(myTurn&&untried&&sinceVoice<48000)return turn()
+   return {action:'add',text:projectLine(s,p,parts),delay:beat(15,13)}
+  }
+  if(age<Math.max(240000,stay*1000)||sinceVoice<70000)return turn()
+ }else{
+  const collaborator=chooseFriend(p,people,project)
+  if(collaborator)return {action:'friend',id:collaborator.id,delay:beat(15,16)}
+  // Some visits turn into a shared outing. One participant proposes,
+  // everyone else votes separately. Other visits naturally break apart.
+  const together=!visitor&&!people.some(q=>blocked(p,q))&&group.members.length<=4&&
+   (now-r.since<300000||seed(group.gid)%3===0)
+  if(together&&now-project.completedAt>55000&&age>=(firstVisits?116000:stay*830)&&age<stay*1000+55000)
+   return walk(destination(s,p,now,group.members.length),beat(12),true)
+  if(now-project.completedAt<35000||age<stay*1000&&(visitor||firstVisits))return wait(beat(20,18))
+  if(age<stay*1000)return idle()
+ }
+ return move()
+}

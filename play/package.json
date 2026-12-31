@@ -1,0 +1,16 @@
+{
+  "name": "atelier-live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../viewer/game/build.mjs",
+    "dev": "node dev-local.mjs",
+    "deploy": "wrangler deploy",
+    "test": "node test-local.mjs",
+    "predeploy": "npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.177.0"
+  }
+}

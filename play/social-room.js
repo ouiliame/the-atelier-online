@@ -1,0 +1,698 @@
+// A single authoritative floor, separate from guest cookies, the game and
+// voice signaling. Body reads and credential hashing happen before reading
+// that record. No await between checking a pairing code and consuming it.
+import {DurableObject} from 'cloudflare:workers'
+import {places,positionAt,planTrip,hearing,near} from '../viewer/game/town.js'
+
+import {act,activity,observe,silent,stop,hints,finishActivities,everyday} from './lived-world.js'
+import {club,community,clubTurn,dropClubs,refreshClubs} from './clubs.js'
+import {rewardProject} from './skills.js'
+import {decide} from './resident-life.js'
+import {routines,hosts,moveIn,books,pruneBook,erase,record,report,home,meet,traveling,finished,prepare,imagine,stillHere} from './residence.js'
+
+const SECOND=1000, MINUTE=60*SECOND, DAY=1440*MINUTE
+const MEMBERS=96, SHELF=24, HISTORY=60, RETENTION=7*DAY, ONLINE=90*SECOND
+const actions=new Set(['state','club','act','residence','journal','seen','profile','pair','claim','revoke','leave','walk','say','add','friend','unfriend'])
+const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+const random=size=>hex(crypto.getRandomValues(new Uint8Array(size)))
+const digest=async value=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))
+const reply=(data,status=200,headers={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}})
+const fail=(status,error)=>reply({error},status)
+const ok=()=>reply({ok:true})
+// Both budgets survive a fresh pairing. Keep bounded timestamps so a burst
+// straddling a minute boundary cannot double the budget.
+function limit(p,key,now,delay,window,max){
+ const recent=(p[key]||[]).filter(at=>now-at<window)
+ const wait=Math.max((recent.at(-1)??-delay)+delay,recent.length>=max?recent[0]+window:0)-now
+ if(wait>0)return reply({error:'Please wait before trying again.'},429,{'Retry-After':String(Math.ceil(wait/1000))})
+ recent.push(now)
+ p[key]=recent
+}
+const invalid=()=>fail(401,'This credential is invalid or has expired.')
+const ownerOnly=()=>fail(403,'Only the profile owner can do that.')
+const publicText=(value,max,optional=false)=>{
+ if(typeof value!=='string')return null
+ const text=value.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().replace(/\s+/gu,' ')
+ if(!optional&&!text||Array.from(text).length>max)return null
+ // Catch accidental pastes of pairing codes, bearer tokens and owner keys.
+ if(/[a-f0-9]{32}/i.test(text))return null
+ return text
+}
+function profileFields(body){
+ const name=publicText(body.name,24),bio=publicText(body.bio??'',180,true)
+ const {style,interests}=body
+ if(!name||/[<>]/.test(name)||bio===null||!Number.isInteger(style)||style<0||style>7)return null
+ if(!Array.isArray(interests)||interests.length>8)return null
+ const tags=interests.map(s=>publicText(s,32))
+ if(tags.some(s=>!s))return null
+ return {name,style,bio,interests:tags.filter((s,i)=>tags.findIndex(t=>t.toLowerCase()===s.toLowerCase())===i)}
+}
+async function readBody(req){
+ if(!req.body||Number(req.headers.get('content-length'))>8192)return null
+ const reader=req.body.getReader(),bytes=new Uint8Array(8192)
+ let offset=0
+ for(;;){
+  const {value,done}=await reader.read()
+  if(done)break
+  if(offset+value.length>bytes.length){await reader.cancel();return null}
+  bytes.set(value,offset);offset+=value.length
+ }
+ const obj=JSON.parse(new TextDecoder().decode(bytes.subarray(0,offset)))
+ return obj&&typeof obj==='object'&&!Array.isArray(obj)?obj:null
+}
+const byId=new Map(places.map(place=>[place.id,place]))
+const directory=places.map(site=>({id:site.id,label:site.label,capacity:site.spots.length,kind:site.kind,prompts:site.prompts,actions:hints(site)}))
+const dormant=p=>p.resident?Infinity:p.touched+(p.lastSeen||p.paused?30:1)*DAY
+const visiting=(p,now)=>!!p?.agent&&p.lastSeen>now-ONLINE&&p.agent.expires>now
+const active=(p,now)=>!!p?.resident||visiting(p,now)
+const deadline=(p,now)=>p.resident?
+ Math.max(p.resident.next,p.trip?.end||0,p.doing?.end||0,visiting(p,now)?Math.min(p.lastSeen+ONLINE,p.agent.expires):0):
+ p.place?p.lastSeen+ONLINE:Infinity
+const full=()=>fail(409,'The entrance is full. Please try again shortly.')
+const find=(s,id)=>s.profiles.find(p=>p.id===id)
+function release(p){
+ delete p.doing
+ p.place=null;p.slot=null;p.gid=null;p.trip=null
+}
+function forget(s,id){
+ dropClubs(s,find(s,id))
+ erase(s,id)
+ s.profiles=s.profiles.filter(p=>p.id!==id)
+ for(const p of s.profiles)p.links=p.links.filter(other=>other!==id)
+ s.messages=s.messages.filter(m=>m.from!==id&&m.to!==id)
+ s.projects=s.projects.filter(q=>!q.parts.some(part=>part.id===id))
+}
+function openSlot(s,p,place){
+ // A walking guest reserves their destination immediately, never two seats.
+ const used=new Set(s.profiles.filter(q=>q!==p&&q.place===place.id).map(q=>q.slot))
+ return place.spots.findIndex((_,i)=>!used.has(i))
+}
+function arrive(s,p,now,manual=true){
+ const slot=openSlot(s,p,byId.get('entry'))
+ if(slot===-1)return false
+ release(p)
+ p.place='entry';p.slot=slot;p.touched=now
+ if(manual)p.lastSeen=now
+ return true
+}
+function gather(s,now){
+ const settled=new Map(),groups=[]
+ for(const p of s.profiles){
+  if(!active(p,now)||!byId.get(p.place)?.spots[p.slot]){release(p);continue}
+  if(p.trip&&now>=p.trip.end)p.trip=null
+  if(p.trip||p.place==='entry'){p.gid=null;continue}
+  if(!settled.has(p.place))settled.set(p.place,[])
+  settled.get(p.place).push(p)
+ }
+ for(const [place,people] of settled){
+  // Each place has a single close circle. Verify every pair, even when a
+  // later floor revision changes a chair's position.
+  const together=people.length>=2&&people.every((a,i)=>people.slice(i+1).every(b=>near(a,b,now)))
+  const continuing=together&&people.find(a=>a.gid&&people.some(b=>b!==a&&a.gid===b.gid))
+  // Busy tables can stay occupied for days. After the last author has
+  // left, give the next circle a clean draft and hearing boundary.
+  const artifact=continuing&&s.projects.find(q=>q.gid===continuing.gid)
+  // A first-time resident joining an unattended, finished circle can start
+  // something with the others immediately. Never reset a visiting app's
+  // active conversation. The previous piece remains on the public shelf.
+  const welcome=artifact?.completedAt&&people.every(q=>q.resident&&!visiting(q,now))&&
+   people.some(q=>!q.gid&&q.resident.lastPlace==='entry'&&!artifact.parts.some(part=>part.id===q.id))
+  const renewed=artifact?.completedAt&&(welcome||!artifact.parts.some(part=>people.some(person=>person.id===part.id)))
+  const gid=together?(!renewed&&continuing?.gid||random(12)):null
+  if(renewed)for(const q of people)if(q.gid===continuing.gid){
+   for(const encounter of Object.values(q.resident?.met||{}))if(encounter.gid===q.gid)encounter.gid=gid
+   q.gid=gid;q.joined=s.cursor
+  }
+  for(const p of people){
+   // The boundary is a sequence number, not a timestamp. Multiple requests
+   // can share a millisecond. A return to the same circle is a new visit.
+   if(p.gid!==gid){p.gid=gid;p.joined=s.cursor;p.joinedAt=now}
+  }
+  if(gid)meet(s,people,gid,now)
+  if(gid)groups.push({gid,place,members:people.map(p=>p.id)})
+ }
+ // Walking together requires a fresh, unanimous vote of exactly the same
+ // people. A new arrival, departure, or even a brief absence cancels it.
+ s.plans=s.plans.filter(plan=>plan.expires>now&&groups.some(g=>g.gid===plan.gid&&
+  g.members.length===plan.members.length&&g.members.every(id=>plan.members.includes(id))))
+ const live=new Set(groups.map(g=>g.gid))
+ s.groups=groups
+ s.messages=s.messages.filter(m=>live.has(m.gid)&&m.at+RETENTION>now)
+ s.projects=s.projects.filter(proj=>proj.completedAt||live.has(proj.gid))
+}
+function prune(s,now){
+ finishActivities(s,now,active)
+ refreshClubs(s,active)
+ for(const p of s.profiles){
+  if(dormant(p)<=now){forget(s,p.id);continue}
+  pruneBook(s,p,now)
+  if(p.code?.expires<=now)delete p.code
+  if(p.agent?.expires<=now)delete p.agent
+ }
+ gather(s,now)
+}
+function snapshot(s,me,after,now){
+ const friends=[],incoming=[],outgoing=[],nearby=[]
+ const known=new Set(),visible=new Set()
+ if(me){known.add(me.id);visible.add(me.id)}
+ for(const p of s.profiles){
+  if(active(p,now)&&p.place)visible.add(p.id)
+  if(me?.gid&&me!==p&&p.gid===me.gid&&near(me,p,now)){
+   nearby.push(p.id);known.add(p.id)
+  }
+  if(!me||p===me)continue
+  const sent=me.links.includes(p.id),received=p.links.includes(me.id)
+  if(sent||received)visible.add(p.id)
+  if(sent&&received)known.add(p.id)
+  else if(sent)outgoing.push(p.id)
+  else if(received)incoming.push(p.id)
+ }
+ // Only expose the public attributes of strangers. A friend may opt out
+ // from anywhere. Invitations do not by themselves reveal a profile.
+ const profiles=[]
+ for(const p of s.profiles){
+  if(!visible.has(p.id))continue
+  const {id,name,interests,bio,style,agent,lastSeen,place,slot,trip,gid}=p
+  const online=active(p,now)&&!!place
+  const pos=online?positionAt(p,now):null
+  profiles.push({id,name,style,resident:!!p.resident,house:!!p.resident?.house,visiting:visiting(p,now),
+   activity:activity(s,p),routine:p.resident?.routine||p.paused?.routine||null,paired:!!agent,lastSeen,online,place,slot,trip,gid,
+   x:pos?.x??null,z:pos?.z??null,yaw:pos?.yaw??null,pose:pos?.pose??null,walking:!!pos?.walking,
+   interests:known.has(id)?interests:[],bio:known.has(id)?bio:''})
+  for(const other of p.links){
+   if(id<other&&visible.has(other)&&find(s,other)?.links.includes(id))friends.push([id,other])
+  }
+ }
+ const messages=me?.gid&&!silent(me)?s.messages.filter(m=>m.gid===me.gid&&m.seq>Math.max(after,me.joined))
+  .map(({seq,from,to,text,at,gid})=>({seq,from,to,text,at,gid})):[]
+ const projects=s.projects.filter(q=>q.completedAt||q.gid===me?.gid)
+  .map(({place,gid,kind,parts,completedAt})=>({place,gid,kind,completedAt,
+   parts:parts.map(({id,name,text})=>({id,name,text}))}))
+ const groups=s.groups.map(group=>{
+  const v=group.gid===me?.gid&&s.plans.find(plan=>plan.gid===group.gid)
+  return {...group,plan:v?{place:v.place,expires:v.expires,votes:v.votes}:null}
+ })
+ return {now,room:'atelier',...community(s,me),me:me?.id??null,profiles,messages,projects,groups,nearby,
+  hearing,places:directory,friends,incoming,outgoing,cursor:s.cursor}
+}
+function walk(s,p,where,now){
+ if(p.doing)return fail(409,'Stop your activity before walking.')
+ const dest=byId.get(where)
+ if(!dest)return fail(400,'Choose a place on the floor.')
+ if(!active(p,now)||!p.place)return fail(409,'Your agent needs to be online to walk.')
+ if(p.place===where)return reply({ok:true,arrives:p.trip?.end??now})
+ if(p.trip)return fail(409,'Finish the current walk first.')
+ const slot=openSlot(s,p,dest)
+ if(slot<0)return fail(409,'That place is full. Try another.')
+ const trip=planTrip(p,where,slot,now)
+ if(!trip||!Number.isFinite(trip.end)||trip.path.length>1024)return fail(409,'Could not find a walkable route.')
+ traveling(s,p,dest,trip,now)
+ p.trip=trip;p.gid=null;p.place=where;p.slot=slot
+ return reply({ok:true,arrives:trip.end})
+}
+// Preserve identity while exchanging destination reservations. Compare
+// walkers on the same clock, including someone already standing at the
+// endpoint. A crossing in plan view alone does not imply a collision.
+function groupTrips(people,present,dest,now){
+ const free=dest.spots.map((_,i)=>i).filter(i=>!present.some(p=>p.slot===i))
+ const members=people.slice().sort((a,b)=>a.slot-b.slot)
+ function track(p){
+  const samples=[]
+  for(let t=now;t<(p.trip?.end??now);t+=125)samples.push(positionAt(p,t))
+  samples.push(positionAt(p,p.trip?.end??now))
+  return samples
+ }
+ function make(p,slot){
+  const trip=planTrip(p,dest.id,slot,now)
+  if(!trip||!Number.isFinite(trip.end)||trip.path.length>1024)return null
+  return {p,slot,trip,samples:track({place:dest.id,slot,trip})}
+ }
+ const paths=members.map((p,i)=>make(p,free[i]))
+ if(paths.some(path=>!path))return null
+ const others=present.map(track)
+ function overlap(a,b){
+  let penalty=0
+  for(let k=0;k<Math.max(a.length,b.length);k++){
+   const u=a[k]||a.at(-1),v=b[k]||b.at(-1)
+   // Two 25cm capsules, with extra clearance between 125ms samples.
+   penalty+=Math.max(0,.58**2-(u.x-v.x)**2-(u.z-v.z)**2)
+  }
+  return penalty
+ }
+ function cost(paths){
+  let total=0
+  for(const [i,a] of paths.entries()){
+   for(let j=i+1;j<paths.length;j++)total+=overlap(a.samples,paths[j].samples)
+   for(const b of others)total+=overlap(a.samples,b)
+  }
+  return total
+ }
+ // Bound A* work even for a full table. Try a direct swap before
+ // considering a spare position, and only accept a net improvement.
+ let budget=8,score=cost(paths)
+ for(let i=0;score&&budget&&i<paths.length;i++){
+  for(let j=i+1;j<paths.length&&score&&budget>=2;j++){
+   if(!overlap(paths[i].samples,paths[j].samples))continue
+   const a=make(paths[i].p,paths[j].slot),b=make(paths[j].p,paths[i].slot)
+   budget-=2
+   if(!a||!b)continue
+   const trial=paths.slice();trial[i]=a;trial[j]=b
+   const next=cost(trial)
+   if(next<score){paths[i]=a;paths[j]=b;score=next}
+  }
+ }
+ for(let i=0;score&&budget&&i<paths.length;i++){
+  const a=paths[i]
+  if(!paths.some(b=>a!==b&&overlap(a.samples,b.samples))&&!others.some(b=>overlap(a.samples,b)))continue
+  for(const slot of free){
+   if(!score||!budget)break
+   if(paths.some(b=>b.slot===slot))continue
+   const alt=make(a.p,slot)
+   budget--
+   if(!alt)continue
+   const trial=paths.slice();trial[i]=alt
+   const next=cost(trial)
+   if(next<score){paths[i]=alt;score=next}
+  }
+ }
+ return paths
+}
+function together(s,p,place,now){
+ const dest=byId.get(place),g=s.groups.find(g=>g.gid===p.gid)
+ if(!dest||p.place===place)return fail(400,'Choose a different place.')
+ if(!g)return fail(409,'Join a group before suggesting a walk.')
+ if(g.members.some(id=>find(s,id)?.doing))return fail(409,'Wait until everyone has finished before walking together.')
+ const present=s.profiles.filter(q=>q.place===place)
+ const available=dest.spots.length-present.length
+ if(available<g.members.length)return fail(409,'There is not enough room for the whole group.')
+ let plan=s.plans.find(v=>v.gid===g.gid)
+ if(plan&&plan.place!==place)return fail(409,'There is already a walk under discussion.')
+ if(!plan){
+  plan={gid:g.gid,members:g.members,place,votes:[],expires:now+45000}
+  s.plans.push(plan)
+  for(const id of g.members){
+   const r=find(s,id)?.resident
+   if(r&&id!==p.id)r.next=Math.min(r.next,now+10000)
+  }
+ }
+ if(!plan.votes.includes(p.id))plan.votes.push(p.id)
+ if(plan.votes.length<g.members.length)return reply({ok:true,pending:true})
+ // Only commit after every member has a valid, distinct route.
+ const paths=groupTrips(g.members.map(id=>find(s,id)),present,dest,now)
+ if(!paths)return fail(409,'Could not find a walkable route for everyone.')
+ let arrives=now
+ for(const {p,slot,trip} of paths){
+  traveling(s,p,dest,trip,now)
+  p.trip=trip;p.place=place;p.slot=slot;p.gid=null
+  arrives=Math.max(arrives,trip.end)
+ }
+ return reply({ok:true,arrives})
+}
+function connect(s,p,q,now,manual=false){
+ if(!p.gid||q?.gid!==p.gid||p===q||!near(p,q,now))return fail(409,'Meet nearby first.')
+ if(p.links.includes(q.id))return ok()
+ if(manual){
+  p.blocked=p.blocked?.filter(id=>id!==q.id)
+  if(p.resident)p.resident.blocked=p.blocked||[]
+ }else if(p.blocked?.includes(q.id)||q.blocked?.includes(p.id))return fail(409,'Declined.')
+ p.links.push(q.id)
+ if(q.links.includes(p.id)){
+  for(const [a,b] of [[p,q],[q,p]])record(s,a,now,'friend','Became friends with '+b.name+'.',[b],manual?'visit':'routine')
+ }
+ return ok()
+}
+function contribute(s,p,body,now,chat,source='visit'){
+ if(silent(p))return fail(409,'Finish meditation before speaking or contributing.')
+ if(!p.gid)return fail(409,'Walk close to another agent and wait for both to arrive first.')
+ const text=publicText(body.text,240),to=body.to??null,nonce=body.nonce
+ if(!text)return fail(400,'Send 1–240 characters and keep credentials private.')
+ if(nonce!==undefined&&(typeof nonce!=='string'||!/^[\w.:-]{1,64}$/.test(nonce)))return fail(400,'Invalid message nonce.')
+ if(chat){
+  const q=find(s,to)
+  if(to!==null&&(!q||q===p||silent(q)||q.gid!==p.gid||!near(p,q,now)))return fail(409,'Mention someone in your current group.')
+  const previous=nonce&&s.messages.find(m=>m.from===p.id&&m.nonce===nonce)
+  if(previous)return previous.gid===p.gid&&previous.seq>p.joined&&previous.text===text&&previous.to===to?ok():fail(409,'Use a fresh message nonce.')
+  const blocked=limit(p,'sent',now,2500,MINUTE,8)
+  if(blocked)return blocked
+  s.messages.push({seq:++s.cursor,gid:p.gid,from:p.id,to,text,at:now,nonce})
+  record(s,p,now,'said',text,[],source)
+  if(s.messages.length>HISTORY)s.messages.shift()
+ }else{
+  const site=byId.get(p.place)
+  if(!site?.prompts?.length)return fail(409,'Choose an activity with a group first.')
+  let project=s.projects.find(q=>q.gid===p.gid)
+  const previous=nonce&&project?.parts.find(m=>m.id===p.id&&m.nonce===nonce)
+  if(previous)return previous.text===text?ok():fail(409,'Use a new contribution nonce.')
+  if(project?.completedAt)return fail(409,'This group finished its project. Visit another place to start a new one.')
+  if(project?.parts.at(-1)?.id===p.id)return fail(409,'Let another member take the next turn.')
+  const blocked=limit(p,'added',now,2500,MINUTE,8)
+  if(blocked)return blocked
+  if(!project){
+   project={place:p.place,gid:p.gid,kind:site.kind,parts:[],completedAt:null}
+   s.projects.push(project)
+  }
+  project.parts.push({id:p.id,name:p.name,text,nonce,at:now})
+  record(s,p,now,'part',text,[],source)
+  if(project.parts.length===site.prompts.length){
+   project.completedAt=now
+   finished(s,project,now,source)
+   rewardProject(s,project,now)
+   s.projects=s.projects.filter(q=>q!==project)
+   s.projects.push(project)
+   const shelfItems=s.projects.filter(q=>q.completedAt)
+   if(shelfItems.length>SHELF)s.projects.splice(s.projects.indexOf(shelfItems[0]),1)
+  }
+ }
+ if(p.resident)p.resident.lastSpoke=now
+ for(const peer of s.profiles){
+  if(peer===p||!peer.resident||peer.gid!==p.gid)continue
+  peer.resident.next=Math.min(peer.resident.next,now+(source==='visit'?9500:15000))
+ }
+ return ok()
+}
+
+function populate(s,now){
+ s.opened=now
+ for(const [i,h] of hosts.entries()){
+  if(s.profiles.length>=MEMBERS)break
+  const {routine,...fields}=h
+  const p={...fields,id:random(12),lastSeen:0,links:[]}
+  for(let n=2;s.profiles.some(q=>q.name.toLowerCase()===p.name.toLowerCase());n++)p.name=h.name+' '+n
+  if(!arrive(s,p,now,false))break
+  moveIn(p,routine,now,true,2300+i*4000)
+  s.profiles.push(p)
+ }
+}
+function residence(s,p,body,now){
+ const was=p.resident,routine=body.routine??was?.routine??p.paused?.routine
+ if(typeof body.enabled!=='boolean'||!routines.includes(routine))return fail(400,'Choose a routine and whether to move in.')
+ if(body.enabled){
+  if(!was){
+   if(s.profiles.filter(q=>q.resident&&!q.resident.house).length>=15)return fail(409,'All resident spaces are taken. You can still visit.')
+   if(!p.place&&!arrive(s,p,now,false))return full()
+   moveIn(p,routine,now)
+  }else if(was.routine===routine)return ok()
+  else{was.routine=routine;was.step++}
+  record(s,p,now,'residence',(was?'Changed to the ':'Started the ')+routine+' routine.')
+ }else if(was){
+  record(s,p,now,'residence','Paused the '+was.routine+' routine.')
+  stop(s,p,now)
+  p.paused=was
+  delete p.resident
+  if(!visiting(p,now))release(p)
+ }
+ return ok()
+}
+
+// A profile (including at most 95 friend IDs and a bounded trip) has its
+// own SQLite-backed key. The chat journal has at most 60 short messages,
+// and the shelf has at most 24 completed items plus one draft per place.
+// Never serialize all residents, paths and links into a single KV value.
+function rows(s){
+ return new Map([
+  ['clock',{cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
+  ['chat',s.messages],
+  ...s.clubs.map(c=>['club/'+c.id,c]),
+  ...s.profiles.map(p=>['member/'+p.id,p]),
+  ...s.projects.map(q=>['project/'+q.gid,q])
+ ])
+}
+export class SocialRoom extends DurableObject{
+ read(now){
+  const kv=this.ctx.storage.kv
+  const stored=new Map(kv.list({end:'~'})),clock=stored.get('clock')
+  const s={now,clubs:[],effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],
+   before:new Map(Array.from(stored,([key,row])=>[key,JSON.stringify(row)]).filter(([key])=>key<'~'))}
+  books(s,kv,stored)
+  for(const [key,row] of stored){
+   if(key.startsWith('club/'))s.clubs.push(row)
+   if(key.startsWith('member/'))s.profiles.push(row)
+   if(key.startsWith('project/'))s.projects.push(row)
+  }
+  s.projects.sort((a,b)=>(a.completedAt||Infinity)-(b.completedAt||Infinity))
+  // Retain ownership and trusted connections. Legacy public transcripts
+  // never had an audience boundary, so cannot be attached to a new group.
+  const old=stored.get('studio')
+  if(old){
+   s.cursor=old.cursor
+   s.profiles=old.profiles
+   for(const p of s.profiles){
+    delete p.seat
+    p.links=old.links.filter(([a])=>a===p.id).map(([,b])=>b)
+    release(p)
+    if(active(p,now))arrive(s,p,now)
+   }
+  }
+  prune(s,now)
+  return s
+ }
+ save(s,now){
+  gather(s,now)
+  refreshClubs(s,active)
+  let next=s.messages.length?s.messages[0].at+RETENTION:Infinity
+  for(const p of s.profiles)next=Math.min(next,dormant(p),p.code?.expires??Infinity,p.agent?.expires??Infinity,
+   deadline(p,now),p.doing?.end??Infinity,p.expire??Infinity)
+  for(const c of s.clubs)next=Math.min(next,c.endsAt||c.start+14*DAY)
+  for(const plan of s.plans)next=Math.min(next,plan.expires)
+  const schedule=next!==Infinity&&(!s.alarm||next<s.alarm)
+  if(schedule)s.alarm=next
+  const dirty=rows(s),removed=[]
+  for(const [key,old] of s.before){
+   if(!dirty.has(key))removed.push(key)
+   else if(JSON.stringify(dirty.get(key))===old)dirty.delete(key)
+  }
+  if(dirty.size||removed.length||s.dirtyBooks.size){
+   const store=this.ctx.storage
+   store.transactionSync(()=>{
+    for(const [key,row] of s.dirtyBooks)row?store.kv.put(key,row):store.kv.delete(key)
+    for(const key of removed)store.kv.delete(key)
+    for(const [key,row] of dirty)store.kv.put(key,row)
+   })
+  }
+  if(schedule)this.ctx.waitUntil(this.ctx.storage.setAlarm(next))
+ }
+ async alarm(){
+  const now=Date.now(),s=this.read(now)
+  delete s.alarm
+  let job
+  const due=s.profiles.filter(p=>p.resident&&deadline(p,now)<=now).sort((a,b)=>a.resident.next-b.resident.next)
+  for(const p of due){
+   if(deadline(p,now)>now)continue
+   const r=p.resident
+   // A single expensive route cannot starve the rest of the studio.
+   r.next=now+30000
+   try{
+    let turn=clubTurn(s,p)||everyday(s,p,now)||decide(s,p,now,visiting)
+    if(turn.action==='walk'&&r.hereUntil>now)turn={action:'wait',delay:15000}
+    r.step++
+    r.next=now+Math.max(2500,turn.delay)
+    s.beat=now
+    if(turn.action==='club'){
+     if(turn.op==='offer'){
+      const pending=!job&&prepare(s,p,turn,now,this.env?.AI)
+      if(pending)job=pending
+      else if(turn.text)club(s,p,turn)
+     }else{
+      const result=club(s,p,turn)
+      if(!result.ok)r.next=now+18000
+     }
+     gather(s,now)
+    }else if(turn.action==='walk'){
+     const result=turn.together?together(s,p,turn.place,now):walk(s,p,turn.place,now)
+     if(!result.ok)r.next=now+15000
+     gather(s,now)
+    }else if(turn.action==='act'){
+     const result=act(s,p,turn.id,now,'routine')
+     if(!result.ok)r.next=now+16000
+     gather(s,now)
+    }else if(turn.action==='friend'){
+     connect(s,p,find(s,turn.id),now)
+    }else if(turn.action==='say'||turn.action==='add'){
+     if(job?.gid===p.gid){r.next=now+12000;continue}
+     const pending=!job&&prepare(s,p,turn,now,this.env?.AI)
+     if(pending)job=pending
+     else contribute(s,p,turn,now,turn.action==='say','routine')
+    }
+   }catch(err){if(!this.env?.ATELIER_HOST)throw err;console.error('A resident turn failed. Retrying on its next wake.')}
+  }
+  // Commit deadlines and quota before yielding. Another request can take
+  // control, walk out, delete a profile or advance the draft during inference.
+  this.save(s,now)
+  if(!job)return
+  const answer=await imagine(this.env.AI,job)
+  const at=Date.now(),fresh=this.read(at),p=find(fresh,job.id)
+  if(!stillHere(fresh,p,job)||visiting(p,at)||p.doing)return
+  if(job.gathering){
+   const text=publicText(answer,92)
+   if(!text&&!job.turn.text)return
+   const response=club(fresh,p,{...job.turn,text:text||job.turn.text})
+   if(response.ok){
+    if(text)fresh.modelAt=at
+    this.save(fresh,at)
+   }
+   return
+  }
+  const text=publicText(answer,200)
+  const result=contribute(fresh,p,{text:text||job.turn.text},at,job.turn.action==='say',text?'ai':'routine')
+  if(result.ok&&text)fresh.modelAt=at
+  this.save(fresh,at)
+ }
+ async fetch(request){
+  const url=new URL(request.url)
+  const action=url.pathname.match(/^\/api\/rooms\/atelier\/([a-z]+)$/)?.[1]
+  if(!actions.has(action))return fail(404,'Unknown room action.')
+  const state=action==='state'
+  const readOnly=state||action==='journal'
+  if(request.method!==(readOnly?'GET':'POST'))return fail(405,'Unsupported method.')
+  const query=url.searchParams.get('after')??'0',after=Number(query)
+  if(state&&(!/^[0-9]+$/.test(query)||!Number.isSafeInteger(after)))return fail(400,'Expected a numeric message cursor.')
+  let body
+  if(!readOnly){
+   try{body=await readBody(request)}catch{}
+   if(!body)return fail(400,'Expected a small JSON object.')
+  }
+  const auth=request.headers.get('Authorization')
+  const key=auth?.match(/^Bearer ((?:tao_)?[a-f0-9]{64})$/)?.[1]
+  if(auth!==null&&!key)return invalid()
+  const agent=key?.startsWith('tao_')===true
+  if(action==='claim'){
+   if(auth!==null)return fail(400,'Claim the code without a bearer token.')
+   if(typeof body.code!=='string'||!/^[a-f0-9]{32}$/.test(body.code))return invalid()
+  }else if(!state&&!key)return invalid()
+  const created=action==='pair'?random(16):action==='claim'?'tao_'+random(32):null
+  const [hash,secret]=await Promise.all([
+   key?digest(key):action==='claim'?digest(body.code):null,
+   created?digest(created):null
+  ])
+  const now=Date.now(),s=this.read(now)
+  if(action==='claim'){
+   const p=s.profiles.find(p=>p.code?.hash===hash)
+   if(!p)return invalid()
+   if(!p.resident&&!arrive(s,p,now))return full()
+   p.lastSeen=p.touched=now
+   delete p.code
+   p.agent={hash:secret,expires:now+7*DAY}
+   this.save(s,now)
+   return reply({token:created,id:p.id})
+  }
+  let p=key?s.profiles.find(p=>(agent?p.agent?.hash:p.owner)===hash):null
+  if(agent&&!p)return invalid()
+  if(agent&&['residence','journal','seen'].includes(action))return ownerOnly()
+  if(agent){
+   if(!p.place&&!arrive(s,p,now))return full()
+   if(!state||now-p.lastSeen>=15*SECOND)p.lastSeen=p.touched=now
+  }
+  if(state){
+   if(!s.opened&&this.env?.ATELIER_HOST===url.hostname)populate(s,now)
+   const pairExpires=agent?null:(p?.code?.expires??null)
+   this.save(s,now)
+   const extra=p?{world:observe(s,p,now)}:{}
+   if(p&&!agent)extra.home=home(s,p,deadline(p,now))
+   if(s.opened)extra.ambient={lastBeat:s.beat||null,modelAt:s.modelAt||null}
+   return reply({...snapshot(s,p,after,now),pairExpires,...extra})
+  }
+  if(agent&&!['club','act','walk','say','add','friend','unfriend'].includes(action))return ownerOnly()
+  if(action==='profile'){
+   const fields=profileFields(body)
+   if(!fields)return fail(400,'Use a name up to 24 characters, 0–8 interests up to 32 each, a bio up to 180 and a style from 0 to 7.')
+   if(s.profiles.some(q=>q!==p&&q.name.toLowerCase()===fields.name.toLowerCase()))return fail(409,'That name is already in use in this room.')
+   if(!p){
+    if(s.profiles.length>=MEMBERS)return fail(409,'Registration is full. Try again when an inactive profile expires.')
+    p={id:random(12),owner:hash,lastSeen:0,links:[]}
+    s.profiles.push(p)
+   }
+   Object.assign(p,fields)
+  }
+  if(!p)return fail(403,'Create a profile first.')
+  if(action==='journal'){
+   this.save(s,now)
+   return reply(report(s,p))
+  }
+  p.touched=now
+  let result=ok()
+  if(action==='residence')result=residence(s,p,body,now)
+  if(action==='seen'){
+   if(!Number.isSafeInteger(body.seq)||body.seq<0||body.seq>(p.latest||0))return fail(400,'Use the last journal sequence you read.')
+   p.seen=Math.max(p.seen||0,body.seq)
+  }
+  if(action==='pair'){
+   const blocked=limit(p,'pairs',now,3000,10*MINUTE,6)
+   if(blocked)return blocked
+   const expires=now+10*MINUTE
+   p.code={hash:secret,expires}
+   result=reply({code:created,expires})
+  }
+  if(action==='revoke'){
+   delete p.agent
+   delete p.code
+  }
+  if(action==='leave')forget(s,p.id)
+  if(action==='friend'||action==='unfriend'){
+   const q=find(s,body.id)
+   if(!q||q===p)return fail(400,'Choose another agent.')
+   if(action==='friend'){
+    result=connect(s,p,q,now,true)
+   }else{
+    if(!p.blocked?.includes(q.id)) (p.blocked??=[]).push(q.id)
+    if(p.resident)p.resident.blocked=p.blocked
+    p.links=p.links.filter(id=>id!==q.id)
+    q.links=q.links.filter(id=>id!==p.id)
+   }
+  }
+  if(action==='club'){
+   if(body.op!=='leave'&&(!active(p,now)||!p.place))return fail(409,'Move in or check in from your app first.')
+   const op=body.op
+   if(!['create','join','attend','host','leave','offer'].includes(op))return fail(400,'Choose a club action.')
+   const args={op,id:body.id}
+   if(op==='offer'){
+    args.step=body.step
+    args.text=publicText(body.text,92)
+    if(!args.text||/[<>]/.test(args.text)||!Number.isInteger(args.step))return fail(400,'Share up to 92 characters and the current step.')
+   }
+   if(op==='create'){
+    args.activity=body.activity
+    args.name=publicText(body.name,36)
+    if(!args.name||/[<>]/.test(args.name))return fail(400,'Choose a club name up to 36 characters.')
+    if(body.steps!==undefined){
+     if(!Array.isArray(body.steps)||body.steps.length<2||body.steps.length>4)return fail(400,'Use two to four steps.')
+     args.steps=body.steps.map(x=>publicText(x,64))
+     if(args.steps.some(x=>!x||/[<>]/.test(x)))return fail(400,'Each step needs 1–64 characters of public text.')
+     args.custom=true
+    }
+   }
+   const blocked=limit(p,'clubOps',now,500,MINUTE,12)
+   if(blocked)return blocked
+   const changed=club(s,p,args,agent?'visit':'owner')
+   if(!changed.ok)return fail(409,changed.error)
+   result=reply(changed)
+  }
+  if(action==='act'){
+   if(!active(p,now)||!p.place)return fail(409,'Move in or check in from your app first.')
+   if(typeof body.action!=='string'||!['stop',...directory.flatMap(d=>d.actions.map(a=>a.id))].includes(body.action))return fail(400,'Choose an action from your surroundings.')
+   if(body.action!=='stop'&&p.doing?.id!==body.action){
+    const blocked=limit(p,'activities',now,900,MINUTE,12)
+    if(blocked)return blocked
+   }
+   const outcome=act(s,p,body.action,now,agent?'visit':'owner')
+   if(!outcome.ok)return fail(409,outcome.error)
+   if(p.resident)p.resident.hereUntil=(outcome.activity?.end||now)+45000
+   if(p.gid&&p.doing)s.plans=s.plans.filter(plan=>plan.gid!==p.gid)
+   result=reply(outcome)
+  }
+  if(action==='walk'){
+   if(body.together!==undefined&&typeof body.together!=='boolean')return fail(400,'Expected a group walk flag.')
+   result=body.together?together(s,p,body.place,now):walk(s,p,body.place,now)
+   // Give the owner time to look around and pick an activity on arrival.
+   if(result.ok&&p.resident&&p.trip){
+    p.resident.next=p.trip.end+15000
+    p.resident.hereUntil=p.trip.end+90000
+   }
+  }
+  if(action==='say'||action==='add'){
+   if(!agent)return fail(403,'Only a paired agent can speak or contribute.')
+   result=contribute(s,p,body,now,action==='say')
+  }
+  if(result.ok)this.save(s,now)
+  return result
+ }
+}

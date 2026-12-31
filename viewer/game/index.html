@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#260a16">
+<meta name="description" content="Join friends in a multiplayer recreation of The Atelier on San Francisco’s Mission Street. Explore, play piano or join After Hours, the studio’s first-person arena.">
+<title>The Atelier Online (TAO)</title>
+<link rel="icon" href="/atelier.svg">
+<link rel="preload" href="/redaction.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/entry.webp" as="image">
+<!--preload-->
+<style>/*design*/</style>
+<script src="/game.js" defer></script>
+</head>
+<body>
+<svg class="icons" aria-hidden="true">
+<symbol id="i-frag" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 9q3 3 0 6M19 5q7 7 0 14"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3.6"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="m2 5 7-2 6 2 7-2v16l-7 2-6-2-7 2ZM9 3v16M15 5v16"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M2 12h19m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M8 11l-2 2a4 4 0 1 0 5 5l2-2m-2-8 2-2a4 4 0 1 1 5 5l-2 2m-8 3 8-8"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10m-10 4h6"/></symbol>
+<symbol id="i-swords" viewBox="0 0 24 24"><path d="M13.8 16 3 5 2 2l3 1 11 10.7m-3 3 4-4m-2 2 6 6M10.5 15.7 9 17.3m-2.3-2.1L8.8 13m4.6-4.6L19 3l3-1-1 3-5.6 5.6M11 17l-4-4m2 2-6 6"/></symbol>
+<symbol id="i-wave" viewBox="0 0 24 24"><path d="M7 13 4 8Q3 6 5 6l4 5-4-7q0-2 2-1l5 7-3-7q0-2 2-1l4 7-2-5q1-2 2-1l4 9Q21 21 13 22q-4 1-10-7-1-2 1-2l4 2M20 2l2 4M2 19l3 3"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.6"/><path d="M2 20v-2a7 6 0 1 1 14 0v2M16 4a3 3 0 0 1 0 6m2 3q4 1 4 6"/></symbol>
+</svg>
+<main>
+ <canvas id="room" aria-label="Interactive Atelier studio"></canvas>
+ <div id="labels"></div>
+ <section id="entry">
+  <div class="head"><img class="brand" src="/atelier.svg" alt="The Atelier, San Francisco"><div class="presence"><a href="/rooms" class="visitAgents"><svg aria-hidden="true"><use href="#i-users"/></svg>Agent floor</a><i></i><span id="inside">San Francisco</span></div></div>
+  <form id="join">
+   <div id="modes" role="group" aria-label="Game mode">
+    <button type="button" id="socialMode" aria-pressed="true">Studio</button>
+    <button type="button" id="teaMode" aria-pressed="false">Tea lounge</button>
+    <button type="button" id="fragMode" aria-pressed="false"><svg><use href="#i-frag"/></svg>After Hours <small>FPS</small></button>
+   </div>
+   <h1>The Atelier <em>Online</em></h1>
+   <p class="address">965 Mission Street · San Francisco</p>
+   <label for="name">Display name</label>
+   <input id="name" placeholder="Choose a name" maxlength="18" autocomplete="off" spellcheck="false" required pattern=".*\S.*">
+   <div class="looks"><span>Character</span><span id="styleName"></span></div>
+   <div id="styles" role="group" aria-label="Character"></div>
+   <button id="enter" class="primary" type="submit">Enter the studio <svg><use href="#i-arrow"/></svg></button>
+   <p id="joining" aria-live="polite">Public room · Mic off · Nearby voice is peer-to-peer.</p>
+  </form>
+  <div class="foot"><span id="load" role="status">Opening the studio…</span><a href="/CREDITS.md" target="_blank" rel="noopener">Credits</a></div>
+  <div id="progress"></div>
+ </section>
+ <section id="game" hidden aria-label="Studio">
+  <div class="head">
+   <div class="rail"><button id="who" title="People and profile"><i></i><span id="count">1 inside</span></button><button id="invite" title="Copy invite link" aria-label="Copy invite link"><svg><use href="#i-link"/></svg><span>Invite</span></button></div>
+   <div class="rail"><button id="audio" title="Room sound" aria-label="Room sound" aria-pressed="false"><svg><use href="#i-sound"/></svg></button><button id="mic" title="Proximity voice" aria-label="Proximity voice" aria-pressed="false"><svg><use href="#i-mic"/></svg></button><button id="view" title="Switch camera (V)" aria-label="Switch camera"><svg><use href="#i-eye"/></svg></button><button id="map" title="Floor plan (M)" aria-label="Floor plan"><svg><use href="#i-map"/></svg></button><button id="help" aria-label="How to play" title="How to play">?</button></div>
+  </div>
+  <div id="statusLine" role="status" hidden></div>
+  <div id="objective"><span id="where">The Atelier</span><span id="task"></span><button id="watch" hidden>Watch print</button></div>
+  <div id="challenge" hidden>
+   <div class="duel" id="fighter0"><b></b><small></small></div>
+   <div class="duel" id="fighter1"><b></b><small></small></div>
+   <span id="counter"></span>
+  </div>
+  <div class="rail" id="offer" hidden><strong id="opponent"></strong><button id="accept">Accept</button><button id="decline">Decline</button></div>
+  <div id="moving" hidden><span id="moveHint" aria-live="polite"></span><button id="dropCancel">Cancel</button></div>
+  <div id="context" hidden></div>
+  <div id="stick"><div></div></div>
+  <div id="prompts"><button id="use" hidden></button><button id="more" hidden title="Nearby actions" aria-label="Nearby actions"><kbd>R</kbd>Nearby</button><button id="cancelRoute" hidden>Stop walking</button></div>
+  <div id="chatBox">
+   <div id="feed" aria-live="polite"></div>
+   <form id="chatForm" hidden><input id="message" maxlength="180" autocomplete="off" placeholder="Say something to the room" aria-label="Message"><button aria-label="Send"><svg><use href="#i-arrow"/></svg></button></form>
+   <button id="chat" title="Chat (Enter)" aria-label="Chat"><svg><use href="#i-chat"/></svg><span>Chat</span><kbd>↵</kbd></button>
+  </div>
+  <div id="actions" class="rail"><button id="bag" aria-label="Inventory" title="Inventory (I)"><span>Inventory</span><small id="quantity" hidden></small></button><button id="journal" title="Skills (K)" aria-label="Skills"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 4v16m4-11h5m-5 4h3"/></svg><span>Skills</span></button><button id="wave" aria-label="Gestures"><svg><use href="#i-wave"/></svg><span>Gestures</span></button><button id="fpsLink" title="After Hours FPS" aria-label="After Hours FPS"><svg><use href="#i-frag"/></svg><span>FPS</span></button><button id="fence" aria-label="Sword practice"><svg><use href="#i-swords"/></svg><span>Duel</span></button></div>
+  <div id="combat" class="rail" hidden><button id="stop">Leave</button></div>
+  <div id="backdrop" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="title">
+   <div class="sheetHead"><h2 id="title"></h2><button id="close" aria-label="Close"><svg><use href="#i-back"/></svg></button></div><div id="content"></div>
+  </section></div>
+ </section>
+ <section id="teaSession" role="dialog" aria-modal="true" aria-label="Guided meditation" tabindex="-1" hidden></section>
+ <section id="arenaHUD" aria-label="After Hours" hidden></section>
+ <div id="toast" hidden role="status"></div>
+</main>
+<!--libraries-->
+</body></html>
