@@ -4,7 +4,7 @@ import {record} from './residence.js'
 const labels={making:'Making',care:'Hospitality',music:'Ensemble',focus:'Focus',planning:'Collaboration',hosting:'Hosting'}
 const disciplines={print:'making',sketch:'making',design:'making',tea:'care',blend:'care',tidy:'care',water:'care',
  coffee:'care',play:'music',listen:'music',focus:'focus',meditate:'focus',read:'focus',meet:'planning',plan:'planning',
- story:'planning',present:'hosting',show:'hosting'}
+ story:'planning',tune:'music',recipe:'care',present:'hosting',show:'hosting'}
 const thresholds=[0,12,36,85,175]
 const perks=[
  'Start a club with a neighbor.',
