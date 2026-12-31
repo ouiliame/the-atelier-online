@@ -197,7 +197,7 @@ function ring({r,thick,arc=360},detail){
 }
 export function shape(part,detail=1){
  switch(part.shape){
-  case 'box':return box(part.size,min(part.round??.12,min(...part.size)*.49))
+  case 'box':return box(part.size,max(.01,min(part.round??.12,min(...part.size)*.49)))
   case 'sphere':{
    const [x,y,z]=part.size||[part.r,part.r,part.r],n=around(max(x,y,z),detail),k=max(5,round(n*.55))
    const m=revolve(Array.from({length:k+1},(_,j)=>[sin(PI*j/k),-cos(PI*j/k)].map(v=>abs(v)<1e-9?0:v)),n)
@@ -225,7 +225,7 @@ export function shape(part,detail=1){
    }
    if(area(pts)<0)pts=pts.toReversed()
    const shortest=min(...pts.map(([x,y],k)=>hypot(x-pts[(k+1)%pts.length][0],y-pts[(k+1)%pts.length][1])))
-   return extrude(pts,part.depth,min(part.round??.1,part.depth*.45,max(.03,shortest*.6)))
+   return extrude(pts,part.depth,min(max(.01,part.round??.1),part.depth*.45,max(.03,shortest*.6)))
   }
   case 'twist':return twist(part,detail)
   case 'ring':return ring(part,detail)

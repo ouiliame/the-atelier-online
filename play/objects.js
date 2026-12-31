@@ -155,7 +155,7 @@ function solid(spec,say){
  for(const p of pieces){const w=p.volume*density(spec.parts[p.part].material);mass+=w;x+=p.centre[0]*w;z+=p.centre[2]*w}
  if(!loose&&mass>0){
   let a=Infinity,b=-Infinity,c=Infinity,d=-Infinity
-  for(const p of held)for(let k=0;k<p.p.length;k+=3)if(p.p[k+1]<.3){a=Math.min(a,p.p[k]);b=Math.max(b,p.p[k]);c=Math.min(c,p.p[k+2]);d=Math.max(d,p.p[k+2])}
+  for(const p of held)for(let k=0;k<p.p.length;k+=3)if(p.p[k+1]<.06){a=Math.min(a,p.p[k]);b=Math.max(b,p.p[k]);c=Math.min(c,p.p[k+2]);d=Math.max(d,p.p[k+2])}
   x/=mass;z/=mass
   const past=Math.max(a-x,x-b,c-z,z-d)
   if(past>.05)say('It would tip over. Its weight sits '+cm(past)+' cm past its base. Widen the foot or move the heavy part in.')

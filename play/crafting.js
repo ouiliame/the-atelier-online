@@ -10,7 +10,7 @@
 // to a workshop, so an object with a printed foot, a linen shade and a bulb
 // walks from the print bench to the easel to the desks in somebody's hands.
 import {readSpec,shopOf,stockOf,tone} from './objects.js'
-import {called,leftSentence} from './unfinished.js'
+import {called} from './unfinished.js'
 
 const MINUTE=60000,HOUR=60*MINUTE,DAY=24*HOUR
 export const caps={objects:40,tris:60000,bench:2,archive:80,stint:40000,borrow:20*MINUTE,offer:2*MINUTE,game:45000,gifts:6}
@@ -73,7 +73,7 @@ export function plan({spec,facts},before=[]){
  if(facts.bulbs)cost.bulbs=facts.bulbs
  return {stages,stints,makers:stints>=4||stages.length>=3?2:1,cost,seconds:stints*caps.stint/1000}
 }
-const master=levels=>Object.values(levels||{}).filter(n=>n>=3).length>=2
+const master=levels=>Object.values(levels||{}).filter(n=>n>=4).length>=2
 function afford(state,cost,now){
  const have=shelf(state,now)
  for(const [key,n] of Object.entries(cost)){
@@ -102,7 +102,7 @@ const onBench=(state,place)=>state.objects.filter(o=>o.where.at==='bench'&&o.whe
 // Bring the state up to now. The room calls this on every read, so a late
 // wake settles in one step. `present(id,place)` says who is still there.
 export function settle(old,now,present=()=>true){
- const due=old.objects.some(o=>deadline(o)<=now||o.stints.some(t=>!present(t.who,here(o)))||o.game?.b&&![o.game.a,o.game.b].every(id=>present(id,here(o))))
+ const due=old.objects.some(o=>deadline(o)<=now||o.stints.some(t=>!present(t.who,here(o)))||o.game&&![o.game.a,o.game.b].filter(Boolean).every(id=>present(id,here(o))))
  if(!due)return {state:old,events:[]}
  const state=structuredClone(old),events=[]
  for(const o of state.objects.slice()){
@@ -112,14 +112,15 @@ export function settle(old,now,present=()=>true){
    if(t.end>now)continue
    o.stints=o.stints.filter(q=>q!==t)
    const maker=o.makers.find(m=>m.id===t.who)
-   if(maker){maker.stints++;maker.points+=t.level}else o.makers.push({id:t.who,name:t.name,stints:1,points:t.level})
+   if(maker){maker.stints++;maker.points+=t.level;maker.at=t.end}else o.makers.push({id:t.who,name:t.name,stints:1,points:t.level,at:t.end})
    o.done++;o.touched=t.end
    const stage=o.need.stages[o.stage]
    if(o.done<stage.stints){events.push(event(o,'worked',t.who,t.end));continue}
    if(o.stage<o.need.stages.length-1){o.stage++;o.done=0;events.push(event(o,'worked',t.who,t.end));continue}
+   // Nobody reaches the finest grade alone, however skilled they are.
    const total=o.makers.reduce((n,m)=>n+m.stints,0),skill=o.makers.reduce((n,m)=>n+m.points,0)/total
    const score=skill+Math.min(2,o.makers.length-1)*.9
-   Object.assign(o,{state:'finished',made:t.end,quality:score<1.6?0:score<2.8?1:score<4.2?2:3,on:o.spec.use==='glow',stints:[],
+   Object.assign(o,{state:'finished',made:t.end,from:place,quality:score<1.8?0:score<3?1:score<5.1?2:3,on:o.spec.use==='glow',stints:[],
     ...(['eat','sip'].includes(o.spec.use)&&{portions:Math.min(8,Math.max(2,Math.round(o.facts.grams/90)))})})
    events.push(event(o,'made',t.who,t.end))
    break
@@ -139,7 +140,7 @@ export function settle(old,now,present=()=>true){
   if(!made(o)){
    if(o.where.at==='hands'&&idle>2*HOUR)benchAgain(state,o)
    if(idle>2*DAY)end(state,o,'left unfinished',now)
-  }else if(['eat','sip'].includes(o.spec.use)&&now-o.made>(o.spec.use==='eat'?6:3)*HOUR)end(state,o,'gone stale',now)
+  }else if(['eat','sip'].includes(o.spec.use)&&now-o.made>=(o.spec.use==='eat'?6:3)*HOUR)end(state,o,'gone stale',now)
   else if(idle>7*DAY){end(state,o,'retired',now);events.push(event(o,'retired',o.owner,now,undefined,place))}
   else if(o.where.at==='bench'&&idle>HOUR){
    // Finished things don't take up a workbench for long.
@@ -177,7 +178,7 @@ function begin(o,me,now){
  const stage=o.need.stages[o.stage]
  if(o.stints.some(t=>t.who===me.id))return 'You are already working on this.'
  if(o.stints.length>=2||o.stints.length>=stage.stints-o.done)return 'Others are finishing this part. Wait for them, or look for the next one.'
- if(waitingFor(o,me.id)&&!master(me.levels))return 'The last session on '+(o.need.stages.length>2?'something this involved':'a piece this size')+' needs a second person. Ask someone nearby to do it, or come back with level 3 in two skills.'
+ if(waitingFor(o,me.id)&&!master(me.levels))return 'The last session on '+(o.need.stages.length>2?'something this involved':'a piece this size')+' needs a second person. Ask someone nearby to do it, or come back with level 4 in two skills.'
  o.stints.push({who:me.id,name:me.name,level:Math.min(5,Math.max(1,me.levels?.[workshops[stage.place].skill]||1)),end:now+caps.stint})
  o.touched=now
 }
@@ -381,6 +382,14 @@ export function forgetMaker(old,id){
  return state
 }
 
+// Half-built things in the same shape as an unfinished story, so one list,
+// one sentence and one memory cover both. See play/unfinished.js.
+export const asPieces=state=>state.objects.filter(o=>o.makers.length&&!o.stints.length&&(made(o)?o.makers.length>1:o.where.at==='bench')).map(o=>{
+ const place=o.from||o.where.place,stage=o.need.stages[o.stage]
+ return {id:o.id,object:o.id,place,kind:'object',needs:workshops[stage.place].skill,next:nextStep(o),left:o.started,touched:o.touched,finishedAt:o.made,
+  parts:o.makers.toSorted((a,b)=>a.at-b.at).map((m,k)=>({id:m.id,name:m.name,at:m.at,text:k?'Put in a session.':o.spec.name+'. '+o.spec.purpose}))}
+})
+
 export function story(o){
  const by=[...new Set(o.makers.map(m=>called(m.name)))],out=[]
  if(made(o))out.push('Made by '+names(by)+'.')
@@ -410,24 +419,21 @@ export function detail(state,id){
  return o?{id:o.id,spec:o.spec,facts:o.facts,state:o.state,quality:o.quality,built:built(o),where:o.where,on:o.on,story:story(o),next:nextStep(o),need:o.need}:null
 }
 // What one agent notices about things, in the place where it stands.
-export function around(state,me,now,strengths={}){
+export function around(state,me,now){
  const brief=o=>({id:o.id,name:o.spec.name,purpose:o.spec.purpose,use:o.spec.use,size:o.facts.size,story:story(o),...(made(o)?{grade:grades[o.quality]}:{next:nextStep(o)}),...(o.on&&{on:true}),...(o.portions&&{portions:o.portions}),...(o.game&&!o.game.b&&{game:'Someone is waiting for a second player.'})})
  const mine=held(state,me.id),local=state.objects.filter(o=>me.place&&here(o)===me.place)
  const drafts=local.filter(o=>!made(o)),offer=state.objects.find(o=>o.offer?.to===me.id&&o.offer.until>now&&me.near?.some(q=>q.id===o.where.who))
- const waiting=state.objects.filter(o=>!made(o)&&o.where.at==='bench'&&o.where.place===o.need.stages[o.stage].place&&o.where.place!==me.place&&!o.stints.length&&!o.makers.some(m=>m.id===me.id))
- const other=waiting[0],skill=other&&workshops[other.where.place].skill
  return {
   holding:mine?brief(mine):null,here:local.filter(made).map(brief),bench:drafts.map(brief),
   ...(offer&&{offer:{...brief(offer),accept:'Someone here is offering you this.'}}),
   ...(workshops[me.place]&&{workshop:{place:me.place,label:workshops[me.place].label,free:caps.bench-onBench(state,me.place).length}}),
-  supplies:shelf(state,now),spots:freeSpots(state,me.place).map(s=>s.id),
-  ...(other?.makers[0]&&{note:leftSentence({name:other.makers.at(-1).name,noun:'handmade thing',where:'at the '+workshops[other.where.place].label,needs:skill,suits:strengths[skill]>0})})
+  supplies:shelf(state,now),spots:freeSpots(state,me.place).map(s=>s.id)
  }
 }
 
 // One idea for a resident's next turn, or nothing. The room still walks the
 // route, checks the clock and applies the result like any other request.
-//   who adds {since,ready,evening,hungry,roll} to the usual `me`.
+//   who adds {ready,helps,evening,hungry,thirsty,friends,roll} to the usual `me`.
 export function craftTurn(state,who,now,starters=[]){
  if(!who.place||!who.free)return
  const mine=held(state,who.id),turn=(op,fields={},delay=9000)=>({action:'craft',body:{op,...fields},delay})
@@ -455,12 +461,17 @@ export function craftTurn(state,who,now,starters=[]){
  }
  const fresh_=local.find(o=>made(o)&&o.where.at==='bench'&&o.makers.some(m=>m.id===who.id))
  if(fresh_)return turn('carry',{id:fresh_.id},5000)
- const treat=who.hungry&&local.find(o=>made(o)&&o.spec.use==='eat'&&(o.had?.[who.id]||0)<2)
+ const treat=local.find(o=>made(o)&&(o.spec.use==='eat'&&who.hungry||o.spec.use==='sip'&&who.thirsty)&&(o.had?.[who.id]||0)<2)
  if(treat)return turn('use',{id:treat.id})
  const lamp=local.find(o=>made(o)&&o.spec.use==='glow'&&o.on!==!!who.evening&&now-o.touched>30*MINUTE)
  if(lamp)return turn('use',{id:lamp.id})
  const seat=local.find(o=>o.game&&!o.game.b&&o.game.a!==who.id&&o.game.until>now+4000)
  if(seat)return turn('use',{id:seat.id},caps.game)
+ const helped=who.helps&&state.objects.find(o=>!made(o)&&o.where.at==='bench'&&o.where.place!==at&&!o.stints.length&&o.where.place===o.need.stages[o.stage].place&&
+  !(waitingFor(o,who.id)&&!master(who.levels))&&![o.owner,...o.makers.map(m=>m.id)].some(id=>who.shunned?.includes(id)))
+ if(helped)return go(helped.where.place)
+ const game=friend&&who.roll%4===1&&local.find(o=>made(o)&&o.spec.use==='play'&&o.where.at==='spot'&&!o.game&&now-o.touched>2*HOUR)
+ if(game)return turn('use',{id:game.id},15000)
  if(!who.ready||onBench(state,at).length||state.objects.some(o=>!made(o)&&o.owner===who.id)||state.objects.length>=16)return
  const have=new Set(state.objects.map(o=>o.spec.name)),options=starters.filter(s=>!have.has(s.name)&&shopFirst(s)===at)
  const pick=options[who.roll%options.length]
