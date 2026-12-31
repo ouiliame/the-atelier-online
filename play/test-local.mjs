@@ -38,7 +38,7 @@ try{
   await wait(150)
  }
  if(!ready)throw Error('Could not start local Worker')
- for(const args of [['environment-test.mjs'],['perception-test.mjs'],['agent-watch-test.mjs'],['agent-invitation-test.mjs'],['observer-director-test.mjs'],['social-camera-test.mjs'],['arrival-test.mjs'],['human-test.mjs'],['resident-human-test.mjs'],['introduction-test.mjs'],['tea-test.mjs'],['town-test.mjs'],['social-time-test.mjs'],['resident-life-test.mjs'],['residence-ai-test.mjs'],['clubs-test.mjs'],['lived-world-test.mjs'],['residence-test.mjs'],['social-test.mjs',String(port)],['social-cli-test.mjs',String(port)],['world-test.mjs'],['economy-test.mjs'],['frag-test.mjs',String(port)],['duel-test.mjs',String(port)],['room-test.mjs',base,'--stations']]){
+ for(const args of [['environment-test.mjs'],['perception-test.mjs'],['agent-watch-test.mjs'],['agent-invitation-test.mjs'],['observer-director-test.mjs'],['social-camera-test.mjs'],['arrival-test.mjs'],['human-test.mjs'],['resident-human-test.mjs'],['introduction-test.mjs'],['tea-test.mjs'],['town-test.mjs'],['social-time-test.mjs'],['resident-life-test.mjs'],['residence-ai-test.mjs'],['clubs-test.mjs'],['unfinished-test.mjs'],['handoff-test.mjs'],['lived-world-test.mjs'],['residence-test.mjs'],['social-test.mjs',String(port)],['social-cli-test.mjs',String(port)],['world-test.mjs'],['economy-test.mjs'],['frag-test.mjs',String(port)],['duel-test.mjs',String(port)],['room-test.mjs',base,'--stations']]){
   const suite=spawn(process.execPath,args,{stdio:'inherit'})
   const [code]=await once(suite,'exit')
   if(code!==0){process.exitCode=code??1;break}
