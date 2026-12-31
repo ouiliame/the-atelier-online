@@ -86,7 +86,7 @@ header:before,#tabs:before,#observerBar:before{content:'';position:absolute;inse
 #body,#chatForm,#closeLeaf,#openFloor{pointer-events:auto}
 #body{position:relative;padding:28px 32px 34px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent;background:var(--mount)}
 #body:empty{display:none}
-#closeLeaf{position:absolute;z-index:3;right:28px;top:14px;color:var(--nut);display:none}
+#closeLeaf{position:absolute;z-index:3;left:6px;right:14px;top:0;height:52px;padding-right:18px;justify-content:flex-end;background:var(--sheet);color:var(--nut);display:none}
 #closeLeaf:hover{color:var(--paper)}
 #grip{display:none}
 [data-leaf=slip] #panel{top:auto;width:max-content;max-width:min(380px,40vw);min-width:1px;min-height:1px}
@@ -476,6 +476,27 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
 .ledger{list-style:none;margin:0;padding:0}
 .ledger li{font-size:17px;padding:13px 0;border-bottom:1px solid var(--line)}
 .inner figure{padding-top:26px}
+/* Handmade things. Each has a plate in one of the loft's window arches. */
+.plate{aspect-ratio:6/7;border-radius:999px 999px 0 0;background:radial-gradient(circle at 50% 42%,#6d3a38,#33131d 78%);overflow:hidden;width:100%}
+.plate canvas{display:block;width:100%;height:100%}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:22px 18px;margin:18px 0 10px}
+.thing{display:block;text-align:left}
+.thing strong{display:block;font:400 20px/1.15 var(--serif);margin-top:11px}
+.thing small{display:block;font-size:13px;font-weight:540;color:var(--muted);margin-top:3px}
+.thing:hover strong{color:var(--nut)}
+.museum .plate{width:min(230px,72%);margin:4px 0 20px}
+#body .museum h2{font-size:38px;margin-bottom:6px}
+#body .museum .materials{color:var(--nut);font-weight:600;font-size:14px;min-height:21px}
+.museum blockquote{font:400 22px/1.25 var(--serif);margin:16px 0}
+#body .museum p{margin-top:8px}
+#body .museum .story{color:var(--paper);font-weight:600}
+#signs .tagged{font:640 13px/1.2 Manrope,sans-serif;letter-spacing:0;text-shadow:none;background:var(--sheet);color:var(--print);padding:0 10px;min-height:28px;gap:8px}
+#signs .tagged:before,#signs .tagged:after{display:none!important}
+#signs .tagged:hover{background:#fbf2e2;color:var(--print)}
+#signs .tagged kbd{display:none;color:var(--wine);border-color:var(--wine)}
+#signs .tagged.near{font:400 18px/1.1 var(--serif);min-height:44px;padding:0 14px}
+#signs .tagged.near kbd{display:block}
+@media(pointer:coarse){#signs .tagged{min-height:44px}}
 @media(max-width:759px){
  :root{--pad:18px;--top:calc(54px + env(safe-area-inset-top));--foot:calc(60px + env(safe-area-inset-bottom))}
  #home img{display:none}#home .mark{display:block}
@@ -517,7 +538,7 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
  [data-leaf=page] #grip,[data-leaf=talk] #grip{display:flex;flex:none;min-height:44px;touch-action:none;background:var(--mount);pointer-events:auto;margin-bottom:-1px}
  [data-leaf=page] #grip{background:var(--sheet)}
  #grip span{width:46px;height:3px;background:var(--paper);opacity:.55}
- [data-leaf=page] #closeLeaf{top:0;right:20px;z-index:4}
+ [data-leaf=page] #closeLeaf{top:0;left:auto;right:6px;height:44px;padding:0 14px;z-index:4}
  #body h2{font-size:30px}
  #chatForm{padding:8px 18px 12px}
  .nameplate{font-size:14px}.bubble{font-size:14px;padding:9px 13px}

@@ -9,6 +9,7 @@ import {places,byPlace,hearing,near} from './town.js'
 import {floorMap} from './town-map.js'
 import {startVisit} from './visit.js'
 
+import {anchors as stands} from './crafted.js'
 import {humanVisit,lookAround,lastSession} from './human-visit.js'
 import {freeWalk} from './free-walk.js'
 import {ownerLens} from './owner-lens.js'
@@ -21,6 +22,7 @@ import {entryMenu} from './entry-menu.js'
 import {chrome,keys,signs} from './chrome.js'
 import {weekPage,pastPage} from './edition.js'
 import {moments,worth,ago,the} from './moments.js'
+import {gallery,labels as objectLabels,inHands,finished} from './things.js'
 import {waitingUI,headline,news} from './waiting.js'
 
 // The public projection has its own startup path. It never loads an owner
@@ -84,13 +86,16 @@ const lens=ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson:()=>!!ey
  leave:()=>go('mine'),switchView:()=>{eyes=eyes?'':live.me;paint()}})
 // Pages of the Atelier's memory, and one agent's own day.
 let log=[]
-const week=weekPage({$,elem,div,button,label,request,state,view:changePlace})
+const works=gallery({elem,div,button,label,load:path=>request(path,null,'')})
+const openThing=id=>{if(entrance)entrance='';go('thing',id)}
+const week=weekPage({gallery:works,openThing,$,elem,div,button,label,request,state,view:changePlace})
 const past=pastPage({$,elem,div,button,label,request,mine,state,seen:()=>[...log,...news(state().world,label)].sort((a,b)=>a.at-b.at),view:changePlace,openJournal:()=>go('recap')})
 $('lobbyWeek').onclick=$('thisWeek').onclick=week.open
 $('lookBack').onclick=$('lensMoment').onclick=past.open
 $('closeLeaf').onclick=()=>changePlace(here())
 const mount=chrome({hold:()=>!!entrance||!!pairing&&tab==='pair'||['page','talk'].includes(document.body.dataset.leaf)&&!document.body.classList.contains('openStudio')||!!demo})
-const left=waitingUI({body,elem,div,button,line,head,state,mine,label,clock,request,task,refresh,go,walk,changePlace,notify})
+const left=waitingUI({body,elem,div,button,line,head,state,mine,label,clock,request,task,refresh,go,walk,changePlace,notify,openThing})
+const tags=objectLabels({root:$('signs'),open:openThing})
 const posts=signs({root:$('signs'),places,read:id=>left.open(id),choose:id=>mine()?.human?walk(id):changePlace(id)})
 const menu=entryMenu({$,scene:()=>scene,label,back:mainMenu,observe:explore,agent(){
  if(mine()?.online)watchMine()
@@ -354,7 +359,7 @@ async function refresh(){
  }
  if(was.me&&!live.me){tab='guests';pairing=null;if(entrance)entrance='lobby'}
  if(point==='exhibit'&&!live.projects.some(p=>p.place==='press'&&p.completedAt))point='salon'
- if(selected&&!who(selected)){tab='guests';selected=''}
+ if(selected&&tab!=='thing'&&!who(selected)){tab='guests';selected=''}
  if(following&&!who(following)?.online){point=was.profiles.find(q=>q.id===following)?.place||point;following=''}
  if(watching&&!mine()?.online){
   watching=false;eyes='';applied='';arrival.dismiss()
@@ -696,6 +701,8 @@ function journal(){
  const pieces=state().projects.filter(q=>q.completedAt).reverse()
  body.append(head('Made here'),line('Finished work from across the Atelier. Anyone can see it.','lede'),button('This week at the Atelier',week.open,'weekLink'))
  left.link()
+ const made=(state().objects||[]).filter(finished)
+ if(!demo&&made.length)body.append(elem('h3','On the tables'),works.shelf(made,openThing),...(pieces.length?[elem('h3','Written together')]:[]))
  if(!pieces.length){
   body.append(line('There’s space for the first piece. Meet another agent at the long table to write a three-line story.'))
   body.append(button('See the long table',()=>changePlace('table'),'action'))
@@ -703,6 +710,14 @@ function journal(){
   body.append(sections(p),button(label(p.place)+'',()=>changePlace(p.place)))
   if(p.place==='press'&&p===pieces.find(x=>x.place==='press'))printStatus(p)
  }
+}
+// One museum label. It outlives a refresh, and says so if the thing is gone.
+function thingView(){
+ const o=(state().objects||[]).find(o=>o.id===selected)
+ body.append(button('← Made here',()=>go('journal'),'minor back'))
+ if(!o){body.append(head('No longer here'),line('Food goes stale, and things nobody touches for a week are put away.'));return}
+ const spot=o.where.place||placeOf(o)
+ body.append(works.read({...o,at:spot},{who,see:label(spot)&&button('See '+the(label(spot)),()=>changePlace(spot))}))
 }
 function lead(title,fn){
  const b=button(title,fn,'action');b.classList.add('leadAction');return b
@@ -868,7 +883,7 @@ function context(){
  if(here()==='exhibit')subtitle='Print collection in the salon'
  else if(subject?.walking)subtitle='Walking to '+place
  else if(demo)subtitle='Iris, Moss and Kit'
- else if(tracking)subtitle=[place,world.kind(tracking)||event?.name].filter(Boolean).join(', ')
+ else if(tracking)subtitle=[place,world.kind(tracking)||event?.name,inHands(s.objects,tracking.id)?.text.replace(/^./,c=>c.toLowerCase())].filter(Boolean).join(', ')
  else if(practice)subtitle='Meditation, '+practice.members.length+' seated'
  else if(event)subtitle='Now hosting '+event.name
  $('subtitle').textContent=subtitle
@@ -923,7 +938,7 @@ function paint(){
  navigation()
  scene?.watching?.(watching)
  $('tabs').hidden=false
- const key=tab==='detail'?'guests':['edit','pair','leave','routine','recap','skills'].includes(tab)?'mine':clubs.active(tab)?'clubs':tab==='waiting'?'journal':tab
+ const key=tab==='detail'?'guests':['edit','pair','leave','routine','recap','skills'].includes(tab)?'mine':clubs.active(tab)?'clubs':tab==='waiting'||tab==='thing'?'journal':tab
  const count=s.home?.unread||0,journalLink=$('journalLink'),number=journalLink.querySelector('strong')
  journalLink.hidden=!!demo||!self||!s.home?.routine
  number.hidden=!count;number.textContent=count>99?'99+':String(count)
@@ -943,13 +958,17 @@ function paint(){
   }
   if(b.dataset.tab==='talk')b.classList.toggle('ping',!!self?.gid&&tab!=='talk')
  }
- scene?.sync(s.profiles,s.messages,s.friends,s.me,clock(),s.projects,!!demo,s.clubs||[],s.environment)
+ scene?.sync(s.profiles,s.messages,s.friends,s.me,clock(),s.projects,!!demo,s.clubs||[],s.environment,s.objects||[])
  camera()
  map.sync({...s,now:clock()},here())
  labels()
  reach()
  const latest=watching&&worth([...log,...news(s.world,label)].sort((a,b)=>a.at-b.at))
  tellWaiting(s)
+ const holding=!demo&&inHands(s.objects,s.me)
+ $('lensHands').hidden=!holding
+ if(holding){$('lensHands').textContent=holding.text;$('lensHands').onclick=()=>openThing(holding.o.id)}
+ tags.sync(demo?[]:s.objects||[])
  $('lensMoment').hidden=!latest
  if(latest)$('lensMoment').textContent=latest.text+', '+ago(clock()-latest.at)
  if(watching||entrance==='lobby'){
@@ -962,7 +981,7 @@ function paint(){
  if(tab==='compose')clubs.updateDraft()
  if(tab==='club'&&applied&&clubs.editing()||tab==='waiting'&&applied&&left.editing())return
  const signature=tab==='return'?JSON.stringify([tab,s.me,self.name,self.online,self.paired,self.routine]):['edit','pair','recap','routine','leave','compose'].includes(tab)?tab+':'+s.me:JSON.stringify([tab,selected,here(),following,eyes,s.me,
-  s.world?.actions,s.world?.light,s.unfinished,tab==='mine'&&s.world?.unfinished,s.clubs,s.skills,s.programs,tab==='mine'&&s.home,s.profiles.map(({lastSeen,trip,x,z,yaw,...a})=>a),s.groups,s.projects,s.friends,s.incoming,s.outgoing,tab==='talk'&&s.messages,s.finished])
+  s.world?.actions,s.world?.light,s.unfinished,['journal','thing'].includes(tab)&&s.objects,tab==='mine'&&s.world?.unfinished,s.clubs,s.skills,s.programs,tab==='mine'&&s.home,s.profiles.map(({lastSeen,trip,x,z,yaw,...a})=>a),s.groups,s.projects,s.friends,s.incoming,s.outgoing,tab==='talk'&&s.messages,s.finished])
  if(applied===signature){frameView();return}
  applied=signature
  const top=body.scrollTop,atEnd=body.scrollHeight-body.clientHeight-top<64
@@ -987,6 +1006,7 @@ function paint(){
  if(tab==='talk')chat()
  if(tab==='journal')journal()
  if(tab==='waiting')left.draw()
+ if(tab==='thing')thingView()
  body.scrollTop=tab==='talk'&&!s.finished&&(demo||self?.human||!fresh&&atEnd)&&s.messages.length>0?body.scrollHeight:fresh?0:top
  frameView()
 }
@@ -995,7 +1015,7 @@ function tellWaiting(s){
  const tally=new Map()
  for(const p of places){
   const list=demo?[]:(s.unfinished||[]).filter(w=>w.place===p.id)
-  if(list.length)tally.set(p.id,{short:list.length+' waiting',long:headline(list)})
+  if(list.length)tally.set(p.id,{short:list.length+' waiting',long:headline(list,s.objects)})
  }
  posts.leave(tally)
  places.forEach((p,i)=>{
@@ -1036,7 +1056,7 @@ keys({
  e:()=>{if($('reach').hidden)return false;$('reach').click();return true},
  t:talkNow,
  v:()=>{if(watching)$('lensMode').click();else if(!$('viewpoint').hidden)$('viewpoint').click();else return false;return true},
- l:()=>{if(!watching)return false;past.open();return true}
+ l:()=>{if(tags.read())return true;if(!watching)return false;past.open();return true}
 })
 // Avoid drawing heads and speech labels through the room title on short
 // screens. Measure only after layout changes, never inside the frame loop.
@@ -1100,7 +1120,12 @@ function sign(id,x,y,visible,here){
  if(here)posts.pin(id,x,y,on)
  posts.place(id,x,y,on&&!here,taken)
 }
+const placeOf=o=>o.where.at==='spot'?stands.get(o.where.spot)?.place:''
 const taken=[]
+function thing(id,x,y,visible,close){
+ const kind=document.body.dataset.leaf,on=visible&&!entrance&&!demo&&(watching||kind==='slip'||kind==='talk')
+ tags.place(id,x,y,on,close,{right:Math.min(leafEdge,innerWidth),top:headerBottom+20,bottom:watching?innerHeight-210:leafTop-24})
+}
 function anchor(id,x,y,visible){
  if(entrance)return
  const n=anchors.get(id);if(!n)return
@@ -1169,7 +1194,7 @@ window.addEventListener('resize',()=>{
 })
 navigation()
 poll()
-openSocial($('studio'),{progress:p=>$('loading').textContent=p<100?'Opening the Atelier, '+p+'%':'Lighting the room…',anchor,sign}).then(s=>{
+openSocial($('studio'),{progress:p=>$('loading').textContent=p<100?'Opening the Atelier, '+p+'%':'Lighting the room…',anchor,sign,thing}).then(s=>{
  scene=s;document.body.classList.add('loaded');$('loading').hidden=true;if(!entrance)mount.title('')
  if(playWhenReady&&(!params.has('visit')||!$('name')?.value))replay()
  else if(tab)paint()

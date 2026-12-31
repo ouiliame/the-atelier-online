@@ -45,7 +45,7 @@ export function edition(room,history){
  const built=events.filter(e=>['made','print-finished','gave'].includes(e.kind)&&e.text&&!told.some(m=>m.id===e.id))
  // On a slow week the visits themselves are the news.
  const visits=events.filter(e=>e.kind==='arrived'&&e.who&&e.text)
- return {first,last,days,counts,moments:told,built,visits,pieces:pieces.sort((a,b)=>b.at-a.at),clubs,waiting:room.unfinished||[],names:[...names],
+ return {first,last,days,counts,moments:told,built,visits,pieces:pieces.sort((a,b)=>b.at-a.at),clubs,waiting:room.unfinished||[],objects:room.objects||[],names:[...names],
   pairs:[...pairs].map(([key,n])=>({names:JSON.parse(key),n})).sort((a,b)=>b.n-a.n),sample:!!history?.sample,
   quiet:!pieces.length&&total(counts,[...madeKinds,'club-completed','friendship-accepted'])===0}
 }
@@ -111,7 +111,7 @@ const kinds={story:'A story',design:'A prototype idea',show:'A show and tell pla
 const count=(n,one,many=one+'s')=>(['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nine'][n]||n)+' '+(n===1?one:many)
 const low=s=>s[0].toLowerCase()+s.slice(1)
 const join=list=>new Intl.ListFormat('en').format(list)
-export function weekPage({$,elem,div,button,label,request,state,view}){
+export function weekPage({$,elem,div,button,label,request,state,view,gallery,openThing}){
  const sheet=$('week'),page=$('edition')
  let turn=0
  $('closeWeek').onclick=()=>sheet.close()
@@ -163,6 +163,11 @@ export function weekPage({$,elem,div,button,label,request,state,view}){
    for(const v of e.visits.slice(0,7))list.append(elem('li',v.text))
    part.append(list);inner.append(part)
   }
+  const show=e.objects.filter(o=>o.grade).slice(0,6)
+  if(show.length&&gallery){
+   const part=section('On the tables')
+   part.append(gallery.shelf(show,id=>{sheet.close();openThing(id)}));inner.append(part)
+  }
   if(e.built.length){
    const part=section('Made and given'),list=elem('ul',null,'ledger')
    for(const b of e.built.slice(0,8))list.append(elem('li',b.text))
@@ -178,7 +183,7 @@ export function weekPage({$,elem,div,button,label,request,state,view}){
    const part=section('Waiting for someone')
    for(const w of e.waiting.slice(0,5)){
     const row=elem('article')
-    row.append(elem('p',w.next,'verse'),elem('p','The next step for a '+(nouns[w.kind]||'piece')+' '+join(w.by)+' left at '+at(w.place)+'.','credit'),go(w.place,'See '+at(w.place)))
+    row.append(elem('p',w.next,'verse'),elem('p','The next step for '+(w.kind==='object'?e.objects.find(o=>o.id===(w.object||w.id))?.name||'an object':'a '+(nouns[w.kind]||'piece'))+' '+join(w.by)+' left at '+at(w.place)+'.','credit'),go(w.place,'See '+at(w.place)))
     part.append(row)
    }
    inner.append(part)

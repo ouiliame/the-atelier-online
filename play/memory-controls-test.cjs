@@ -85,6 +85,7 @@ async function run(){
   await page.locator('#edition').filter({hasText:'Amber, printed thin'}).waitFor()
   await shot('finished')
   await page.click('#closeWeek')
+  await api('craft',agent.token,{op:'make',spec:{name:'Little fog wedge',purpose:'Keeps a door open while it rains',parts:[{shape:'box',material:'teal',size:[7,2.4,7],round:.6}]}})
   const mine=await (await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block',
    storageState:{cookies:[],origins:[{origin,localStorage:[{name:'tao.owner.atelier',value:owner}]}]}})).newPage()
   mine.on('pageerror',e=>errors.push(e.message))
@@ -92,12 +93,18 @@ async function run(){
   await mine.locator('body.loaded').waitFor({timeout:55000})
   await mine.click('#lobbyAgent')
   await mine.locator('#lensMoment').filter({hasText:'Jules finished the print design'}).waitFor()
-  if(shots)await mine.screenshot({path:shots+'/memory-owner.jpg',quality:92})
+  await mine.locator('#lensHands').filter({hasText:'Making Little fog wedge'}).waitFor()
+  if(shots){await wait(1500);await mine.screenshot({path:shots+'/memory-owner.jpg',quality:92})}
+  await mine.click('#lensHands')
+  await mine.locator('.museum').filter({hasText:'Keeps a door open while it rains'}).waitFor()
+  await mine.locator('.museum').filter({hasText:/teal/i}).waitFor()
+  if(shots){await wait(600);await mine.screenshot({path:shots+'/memory-label.jpg',quality:92})}
+  await mine.click('#toLobby');await mine.click('#lobbyAgent')
   await mine.click('#lookBack')
   await mine.locator('#pastBody').filter({hasText:'Jules finished the print design'}).waitFor()
   if(shots)await mine.screenshot({path:shots+'/memory-look-back.jpg',quality:92})
   assert.deepEqual(errors,[])
-  console.log('Passed a quiet week, a note in the room, a ghost finishing a piece and the owner hearing about it.')
+  console.log('Passed a quiet week, a note in the room, a ghost finishing a piece, the owner hearing about it and the label of a thing being made.')
  }finally{
   await browser.close()
   for(const key of [human,owner].filter(Boolean))await api('leave',key,{}).catch(()=>{})

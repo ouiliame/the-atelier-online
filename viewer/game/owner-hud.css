@@ -8,7 +8,7 @@
 .lensText{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:24px;align-items:end;grid-column:1;grid-row:2/4}
 .lensText>*{grid-column:2}
 /* The portrait hangs in one of the loft's own window arches. */
-#lensPortrait{grid-column:1;grid-row:1/7;align-self:end;width:clamp(92px,8vw,126px);aspect-ratio:4/5;border-radius:999px 999px 0 0;overflow:hidden;background:#d9b283;box-shadow:0 0 0 2px var(--mount),0 0 0 4px var(--brass)}
+#lensPortrait{grid-column:1;grid-row:1/8;align-self:end;width:clamp(92px,8vw,126px);aspect-ratio:4/5;border-radius:999px 999px 0 0;overflow:hidden;background:#d9b283;box-shadow:0 0 0 2px var(--mount),0 0 0 4px var(--brass)}
 #lensPortrait svg{display:block;width:124%;height:auto;margin:14% 0 0 -12%;stroke:none}
 #lensPortrait.quiet .hudEyes{opacity:0}
 #lensStatus{font-size:14px;font-weight:620}
@@ -16,6 +16,8 @@
 #lensName{font-size:clamp(50px,5.6vw,90px);line-height:1;padding-bottom:.06em;margin-left:-.02em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #lensAction{font-size:19px;line-height:1.35;font-weight:640}
 #lensCompany{font-size:16px;font-weight:590;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#lensHands{justify-content:flex-start;pointer-events:auto;font-size:16px;font-weight:590;text-shadow:inherit;min-height:44px;margin:-10px 0;text-align:left}
+#lensHands:hover{color:var(--brass)}
 #lensProgress{width:min(240px,100%);height:3px;background:#f7ead84d;margin-top:9px}
 #lensProgress i{display:block;width:100%;height:100%;border-radius:0;transform-origin:left;background:var(--brass)}
 #lensMoment{justify-content:flex-start;text-align:left;pointer-events:auto;color:var(--brass);text-shadow:inherit;margin-bottom:-12px}
@@ -68,7 +70,7 @@
 @media(max-height:510px){
  #lens{bottom:10px;gap:6px 16px}
  #lensPortrait{width:52px}
- #lensStatus,#lensStats,#lensMoment{display:none!important}
+ #lensStatus,#lensStats,#lensMoment,#lensHands{display:none!important}
  #lensName{font-size:30px}#lensAction{font-size:14px}#lensCompany{font-size:13px}
  #lensCaption.speech{font-size:15px;padding:6px 14px}
  .lensButtons button{min-height:44px}

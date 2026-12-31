@@ -212,7 +212,7 @@ export function startObserver(){
    room=data
    const had=state,empty=!cast().length
    state={now:data.now,environment:data.environment,profiles:data.profiles.filter(p=>p.online&&byPlace.has(p.place)),
-    projects:(data.projects||[]).filter(p=>p.completedAt),clubs:data.clubs||[]}
+    projects:(data.projects||[]).filter(p=>p.completedAt),clubs:data.clubs||[],objects:data.objects||[]}
    stamp=performance.now();connected=true
    sync()
    if(!had||auto&&(empty!==!cast().length||shot.id&&!subject()))advance()
@@ -229,7 +229,7 @@ export function startObserver(){
  function sync(){
   if(!state||!scene)return
   labels()
-  scene.sync(cast(),[],[],null,clock(),state.projects,false,state.clubs,state.environment)
+  scene.sync(cast(),[],[],null,clock(),state.projects,false,state.clubs,state.environment,state.objects)
  }
  document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){deadline=performance.now()+interval;poll()}

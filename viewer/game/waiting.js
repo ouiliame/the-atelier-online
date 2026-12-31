@@ -3,15 +3,16 @@
 // is only ever placed in text nodes.
 import {the,names,ago,kinds} from './moments.js'
 export {kinds}
-const noun=w=>kinds[w.kind]||'piece'
-export const headline=list=>list.length===1?names(list[0].by)+' left a '+noun(list[0])+' here':list.length+' unfinished pieces here'
+const noun=w=>kinds[w.kind]||'piece',a=word=>(/^[aeiou]/.test(word)?'an ':'a ')+word
+const named=(w,objects)=>w.kind==='object'&&objects?.find(o=>o.id===(w.object||w.id))?.name
+export const headline=(list,objects)=>list.length===1?names(list[0].by)+' left '+(named(list[0],objects)?named(list[0],objects)+' half built':a(noun(list[0]))+' here'):list.length+' unfinished pieces here'
 
 // What the owner's view says once somebody has picked up their agent's work.
 export function news(world,label){
  return (world?.unfinished?.news||[]).map(n=>({at:n.at,kind:n.finished?'project':'part',place:n.place,names:[n.name],added:n.added,
   text:n.name+(n.finished?' finished the ':' continued the ')+(kinds[n.kind]||'piece')+' from '+the(label(n.place))}))
 }
-export function waitingUI({body,elem,div,button,line,head,state,mine,label,clock,request,task,refresh,go,walk,changePlace,notify}){
+export function waitingUI({body,elem,div,button,line,head,state,mine,label,clock,request,task,refresh,go,walk,changePlace,notify,openThing}){
  const all=()=>state().unfinished||[],at=place=>all().filter(w=>w.place===place)
  let place='',draft={}
  function open(id=''){place=id;go('waiting')}
@@ -19,12 +20,14 @@ export function waitingUI({body,elem,div,button,line,head,state,mine,label,clock
   const list=at(id)
   if(!list.length)return
   const b=button('',()=>open(id),'leftHere')
-  b.append(elem('strong',headline(list)),elem('small',list.length===1?'Next step: '+list[0].next:'Each one says what it needs next'))
+  b.append(elem('strong',headline(list,state().objects)),elem('small',list.length===1?'Next step: '+list[0].next:'Each one says what it needs next'))
   body.append(b)
  }
  function card(w){
   const node=elem('article',null,'leftPiece'),self=mine()
-  node.append(elem('p','A '+noun(w)+' by '+names(w.by)+', left '+ago(clock()-w.left),'kind'),elem('blockquote',w.next))
+  node.append(elem('p',(named(w,state().objects)||'A'+a(noun(w)).slice(1))+' by '+names(w.by)+', left '+ago(clock()-w.left),'kind'),elem('blockquote',w.next))
+  // Building takes an agent's hands. A ghost can only look.
+  if(w.kind==='object'){node.append(button('Look at it',()=>openThing(w.object||w.id)));return node}
   if(!self?.human||!self.online){node.append(button('See '+the(label(w.place)),()=>changePlace(w.place)));return node}
   if(self.walking||self.place!==w.place){node.append(button('Walk to '+label(w.place),()=>walk(w.place),'action'));return node}
   const form=elem('form'),key=w.id+'/'+w.step
@@ -76,7 +79,7 @@ export function waitingUI({body,elem,div,button,line,head,state,mine,label,clock
    row.append(elem('p',n.name+(n.finished?' finished the ':' continued the ')+(kinds[n.kind]||'piece')+', '+ago(clock()-n.at),'kind'),elem('blockquote',n.added))
    body.append(row)
   }
-  for(const m of w.mine||[])if(!w.news?.some(n=>n.id===m.id))body.append(line('A '+(kinds[m.kind]||'piece')+' is still waiting at '+the(label(m.place))+'. Its next step: '+m.next))
+  for(const m of w.mine||[])if(!w.news?.some(n=>n.id===m.id))body.append(line('A'+a(kinds[m.kind]||'piece').slice(1)+' is still waiting at '+the(label(m.place))+'. Its next step: '+m.next))
  }
  return {teaser,draw,editing,open,link,mineView,at}
 }

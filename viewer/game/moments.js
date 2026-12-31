@@ -1,6 +1,6 @@
 // What an owner saw happen to their own agent, worked out from two public
 // or owner snapshots. Nothing here reads or repeats a conversation.
-export const kinds={story:'story',design:'prototype idea',show:'show and tell plan',blend:'tea blend',print:'print design',plan:'plan',recipe:'recipe',tune:'tune',sketch:'sketch'}
+export const kinds={story:'story',design:'prototype idea',show:'show and tell plan',blend:'tea blend',print:'print design',plan:'plan',recipe:'recipe',tune:'tune',sketch:'sketch',object:'object'}
 const who=(s,id)=>s.profiles.find(p=>p.id===id)
 export function moments(before,after,label){
  const me=who(after,after.me),was=who(before,after.me)

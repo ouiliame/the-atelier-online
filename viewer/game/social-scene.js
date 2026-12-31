@@ -10,7 +10,7 @@ import {activityStage,activityPose,activityAt,followHands} from './social-activi
 import {dayPhase} from './agent-day.js'
 import {studioSky} from './social-live.js'
 import {visitorGhost} from './visitor-ghost.js'
-import {craftedStage} from './crafted.js'
+import {craftedStage,anchors,benches} from './crafted.js'
 
 const {sin,cos,min,max,hypot,atan2,PI}=Math
 const {smoothstep:step,damp,clamp}=T.MathUtils
@@ -255,7 +255,7 @@ function pose(g,now,time,dt,all,quiet){
  }
 }
 
-export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign}={}){
+export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thing}={}){
  const room=await openRoom(canvas,progress)
  const {camera,renderer}=room
  // Only actual attendees should occupy chairs. Disable the tour cast
@@ -273,6 +273,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign}={})
  let previousShot='',dissolve=-Infinity
  let origin=Date.now()-performance.now()
  const point=V()
+ let standing=[]
  const world={chairs:{},props:{
   'bench4-book':{x:15.43,rev:1},'bench4-cup':{x:15.39,rev:1}
  },placed:{},shades:{}}
@@ -384,6 +385,14 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign}={})
   art.sync(projects,live,clubs,serverNow)
   activities.sync(live,projects,serverNow,replay)
   crafted.sync(replay?[]:objects,environment?.lights?.on)
+  // Where the page may hang a label. Same furniture, same order as the stage.
+  const bench={}
+  standing=replay?[]:objects.flatMap(o=>{
+   if(o.where.at==='spot'){const s=anchors.get(o.where.spot);return s?[{id:o.id,...s}]:[]}
+   if(o.where.at!=='bench')return []
+   const n=bench[o.where.place]=(bench[o.where.place]??-1)+1,b=benches[o.where.place]?.[n]
+   return b?[{id:o.id,place:o.where.place,x:b[0],y:b[1],z:b[2]}]:[]
+  })
   ready=true
  }
  function eyes(id){
@@ -453,6 +462,13 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign}={})
    const x=(1+point.x)*width/2,y=(1-point.y)*height/2
    const show=visible&&point.z>0&&point.z<1&&x>0&&x<width&&y>0&&y<height
    anchor(id,x,y,show)
+  }
+  if(thing)for(const o of standing){
+   point.set(o.x,o.y,o.z)
+   const seen=o.place===place&&!printing&&lens.visible(point)&&range(point,camera.position)<9
+   const by=target?.root.position,close=!!by&&hypot(by.x-o.x,by.z-o.z)<1.9
+   point.project(camera)
+   thing(o.id,(1+point.x)*width/2,(1-point.y)*height/2+12,seen&&point.z>0&&point.z<1,close)
   }
   // Name the other places where they stand. The page writes a transform.
   // The current place gets its own point at table height, for a note there.
