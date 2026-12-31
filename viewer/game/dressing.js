@@ -1,7 +1,8 @@
 // What people leave behind between gatherings. Every book, print, mug and
 // coat here shares one material and one painted sheet, so a whole end of the
 // loft is a single draw. Nothing on the floor stands outside the furniture
-// already in floor.js. Positions are world metres, X and Z, with Y up.
+// already in floor.js, and nothing takes a display spot or a workbench from
+// crafted.js, where agents set down their own work. Positions are world metres, X and Z, with Y up.
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {tools} from '../../atelier/viewer/decor.js'
@@ -621,13 +622,13 @@ function west(k){
  // Writing desks, nearest the easel and the piano.
  desk(2.42,-6.55,()=>{open('guests',.3,.2);at([.21,0,0],.5,()=>pen(navy))},.06,.7465)
  desk(2.1,-6.68,()=>mug(ochre),2,.7465)
- desk(7.92,-6.5,()=>flat('washes',[0,0,.002],.15,.176,[0,0,0],cell(1,3)),.2,.7465)
+ desk(7.6,-6.74,()=>flat('washes',[0,0,.002],.15,.176,[0,0,0],cell(1,3)),.2,.7465)
  desk(8.2,-6.55,()=>{
   box([0,0,.007],[.22,.085,.012],ink,'satin');for(let i=0;i<12;i++)cylinder([-.09+(i%6)*.036,(i>5?.019:-.019),.0145],.0145,.004,[0xc23b2c,0xe08a35,0xe7c04a,0x86a052,0x3e6f5c,0x3f7da0,0x2f4a80,0x6a4080,0xa04a68,0x7a5236,0xd9b48f,0xf0ede4][i],'glaze',10)
-  at([.17,.02,0],0,()=>jar([walnut,oak,ink],0xb9ccd2,.08));at([.02,-.085,0],1.4,()=>pen(walnut,.17))
+  at([.05,.15,0],0,()=>jar([walnut,oak,ink],0xb9ccd2,.08));at([.0,-.075,0],1.4,()=>pen(walnut,.17))
  },-.1,.7465)
- desk(13.3,-6.52,()=>{flat('score',[0,0,.002],.21,.28);flat('score',[.17,.03,.0035],.21,.28,[0,0,-.16]);at([.02,-.02,.004],.7,()=>pen(ochre))},-.08,.7465)
- desk(13.74,-6.42,()=>mug(cream),1,.7465)
+ desk(13.42,-6.3,()=>{flat('score',[0,0,.002],.16,.213);flat('score',[.05,.01,.0035],.16,.213,[0,0,-.16])},-.08,.7465)
+ desk(13.98,-6.27,()=>mug(cream),1,.7465)
  // Coats go over the ten chairs that never move. Bags stay under the desks.
  for(const [x,z,yaw,c,l] of [[4.1,-11.164,0,0x6d2233,0x3a141d],[8.1,-9.316,PI,0x3f5a73,0x24384a],[12.13,-15.732,PI,0xa97f4d,0x6b4b2c],[16.15,-9.272,PI,0x5d7460,0x3c4d40]])
   at([x,-z,0],yaw,()=>k.coat(c,l))
@@ -639,6 +640,7 @@ function bench(k){
  at([21.3,18.09,.799],-PI/2,()=>{
   for(const [z,w] of [[.23,1.2],[.44,1.2]])box([0,0,z],[w,.15,.014],oak,'satin')
   for(const x of [-.59,0,.59])box([x,.055,.22],[.012,.012,.44],ink,'satin')
+  flat('log',[-.34,-.0765,.128],.15,.195,[PI/2,.03,0])
   const shelf=(x,z,draw)=>at([x,0,z+.007],0,draw),low=.23,high=.44
   shelf(-.48,high,()=>{const g=new T.LatheGeometry([[0,0],[.03,0],[.048,.05],[.03,.1],[.036,.13],[.032,.13]].map(v=>new T.Vector2(...v)),12).rotateX(PI/2);add(g,0xb8713e,'metal')})
   shelf(-.27,high,()=>{for(let i=0;i<9;i++)box([0,0,.009+i*.018],[.062-.005*i,.062-.005*i,.018],i%2?0xd98ba0:0xcf7690,'satin',0,[0,0,i*.24])})
@@ -650,7 +652,6 @@ function bench(k){
   shelf(.08,low,()=>stack([2,0]))
   shelf(.38,low,()=>{for(let i=0;i<3;i++){const c=[0x4f8a83,0xd0782f,cream][i];cylinder([i*.056-.03,0,.056],.052,.038,c,'satin',18,[0,PI/2,0]);for(const s of [-1,1])add(new T.RingGeometry(.018,.056,18),ink,'satin',[i*.056-.03+s*.021,0,.056],[0,PI/2,0])}})
  })
- at([20.6,16.9,.8],-PI/2,()=>flat('log',[0,0,.001],.15,.195,[0,0,.08]))
  // Purge lines and offcuts, swept to the corner of the bench.
  at([20.6,16.3,.8],.4,()=>{
   for(let i=0;i<7;i++){const a=i*golden,R=sequence(60+i),pts=Array.from({length:7},(_,j)=>[.03*cos(a)+.028*cos(j*1.5+i)+.004*j,.03*sin(a)+.028*sin(j*1.5+i),.003+.004*R(0,2)]);cord(pts,.0016,[0xd0782f,0x4f8a83,cream,0xb64c5b][i%4],'satin',14)}
@@ -675,9 +676,9 @@ function middle(k){
  const table=(x,z,draw,yaw=0,y=.7785)=>at([x,-z,y],yaw,draw)
  table(23.24,-1.5,()=>jar([burgundy,ink,ochre,navy,walnut],0x8d5a4a))
  table(23.28,-1.92,()=>{flat('draft',[0,0,.0015],.19,.253);flat('draft',[.03,.02,.003],.19,.253,[0,0,.2]);at([.12,-.02,.002],.5,()=>pen(navy))},-PI/2+.1)
- table(23.24,-4.36,()=>{const z=stack([4,1,5]);at([0,0,z],0,()=>k.cup(cream))},.3)
- table(23.3,-.86,()=>stack([0,3]),1.9)
- table(23.03,-.98,()=>mug(ochre),2.4,.77)
+ table(23.0,-4.44,()=>{const z=stack([4,1,5]);at([0,0,z],0,()=>k.cup(cream))},.3,.77)
+ table(23.6,-.86,()=>stack([0,3]),1.9,.77)
+ table(22.92,-.86,()=>mug(ochre),2.4,.77)
  // Maple table: a jigsaw that has been one piece short since spring.
  table(26.31,-2.2,()=>flat('puzzle',[0,0,.002],.495,.36),PI/2,.779)
  table(25.76,-2.34,()=>{box([0,0,.016],[.26,.19,.03],navy,'paper');flat('lid',[0,0,.0315],.258,.1885)},PI/2+.2,.77)
@@ -742,8 +743,8 @@ function magnets(k){
 }
 function salonTable(k){
  const {at,flat,stack,candle,pen}=k
- at([30.71,3.37,.4185],.5,()=>{const z=stack([5,0,2]);at([.02,.02,z],0,()=>candle(.06,.024,0xe9dcc2))})
- at([30.03,2.64,.4185],.35,()=>{flat('tonight',[0,0,.0015],.16,.208);for(let i=0;i<4;i++)flat('asks',[.13+.012*i,-.04+.01*i,.002+.0006*i],.074,.1,[0,0,-.2-.12*i],cell(i%3,3));at([-.12,.02,0],.2,()=>pen(burgundy))})
+ at([29.98,3.42,.4185],.1,()=>{const z=stack([5,0]);at([.02,.02,z],0,()=>candle(.06,.024,0xe9dcc2))})
+ at([30.76,2.61,.4185],-.2,()=>{flat('tonight',[0,0,.0015],.16,.208);for(let i=0;i<4;i++)flat('asks',[-.14-.01*i,.02+.008*i,.002+.0006*i],.074,.1,[0,0,.2+.1*i],cell(i%3,3));at([.105,0,0],.1,()=>pen(burgundy))})
  // Thrown over the nearer sling chair on the way out of a long evening.
  at([31.94,1.382,0],Math.atan2(-1.57,-1.628),()=>k.drape([[.42,.2],[.425,.42],[.415,.68],[.38,.822],[.315,.842],[.235,.822],[.17,.775],[.115,.625],[.05,.555],[-.04,.525],[-.14,.53]],.4,{c:sage,folds:4,depth:.009,nu:10,nv:18,slip:-.1}))
 }
@@ -758,10 +759,10 @@ function east(k){
   for(const a of [.5,2.6,4.6])box([.0425*cos(a),.0425*sin(a),.06],[.002,.002,.09],0xc9d3ce,'glaze')
   flat('labels',[-.0438,0,.062],.062,.0165,[PI/2,-PI/2,0],[0,i/3,1,1/3])
  })
- for(const [x,z,c] of [[45.31,-17.32,0xa9b79b],[45.72,-17.09,0x8b5a43],[46.22,-18.14,0xa9b79b],[46.44,-17.02,0x8b5a43]])table(x,z,()=>cup(c))
+ for(const [x,z,c] of [[45.26,-17.08,0xa9b79b],[45.56,-17.05,0x8b5a43],[45.98,-18.16,0xa9b79b]])table(x,z,()=>cup(c))
  table(45.36,-17.6,()=>{box([0,0,.016],[.1,.072,.032],cream,'paper');flat('deck',[0,0,.0325],.1,.072)},-PI/2+.2)
  for(let i=0;i<3;i++)table(45.44+.05*i,-18.07+.018*i,()=>flat('asks',[0,0,.0012+.0006*i],.074,.1,[0,0,0],cell(i,3)),.5-.35*i)
- table(46.08,-17.13,()=>{box([0,.004,.006],[.1,.04,.012],walnut,'satin');flat('menu',[0,0,.085],.105,.144,[PI/2-.12,0,0]);at([0,.003,0],PI,()=>flat('menu',[0,0,.085],.105,.144,[PI/2+.12,0,0]))},PI)
+ table(45.36,-17.33,()=>{box([0,.004,.006],[.1,.04,.012],walnut,'satin');flat('menu',[0,0,.085],.105,.144,[PI/2-.12,0,0]);at([0,.003,0],PI,()=>flat('menu',[0,0,.085],.105,.144,[PI/2+.12,0,0]))},PI)
  table(45.72,-18.1,()=>{for(const s of [-1,1])box([.004*s,0,.004+.003*s],[.007,.17,.003],0xc79f63,'satin',0,[0,0,.05*s])},1.1)
  // The knitted blanket that is always over one chair or the other.
  at([47.495,19.104,0],-.627,()=>at([-.05,0,0],.05,()=>drape([[.44,.2],[.435,.45],[.425,.74],[.385,.89],[.29,.93],[.185,.885],[.135,.72],[.085,.555],[.02,.53],[-.12,.532],[-.28,.527],[-.39,.482],[-.42,.33]],.46,{to:'knit',folds:4,depth:.016,nu:14,nv:26,slip:.12})))
@@ -787,10 +788,10 @@ function east(k){
 function conference(k){
  const {at,box,lathe,flat,mug,pen,stack}=k
  // The floor itself, unrolled under four weights, with counters for people.
- at([1.66,1.56,.7965],-.05,()=>{
-  flat('plan',[0,0,.0015],.82,.342)
-  for(const [x,y] of [[23.3,4],[26,3.4],[30.4,3],[45.9,17.6],[13.6,4.4],[20,16.6],[23.5,11.9]]){const u=(x/49-.5)*.79,v=(.5-y/20.45)*.31;lathe([u,v,.002],[[0,0],[.011,0],[.01,.004],[.004,.011],[.0075,.018],[0,.026]],[burgundy,ochre,sage,navy][(x*7|0)%4],'satin',8)}
-  at([-.36,.12,.002],0,()=>mug(burgundy));box([.37,-.13,.014],[.045,.045,.026],steel,'metal',0,[0,0,.4]);box([-.37,-.14,.012],[.06,.04,.022],0x8d5a4a,'cloth',0,[0,0,-.2]);at([.2,-.2,0],1.25,()=>pen(rust))
+ at([1.6,1.88,.7965],-.02,()=>{
+  flat('plan',[0,0,.0015],.72,.3)
+  for(const [x,y] of [[23.3,4],[26,3.4],[30.4,3],[45.9,17.6],[13.6,4.4],[20,16.6],[23.5,11.9]]){const u=(x/49-.5)*.69,v=(.5-y/20.45)*.27;lathe([u,v,.002],[[0,0],[.011,0],[.01,.004],[.004,.011],[.0075,.018],[0,.026]],[burgundy,ochre,sage,navy][(x*7|0)%4],'satin',8)}
+  at([-.45,.02,0],0,()=>mug(burgundy));box([.32,-.11,.014],[.045,.045,.026],steel,'metal',0,[0,0,.4]);box([-.32,-.12,.012],[.06,.04,.022],0x8d5a4a,'cloth',0,[0,0,-.2]);at([.45,.02,0],.3,()=>pen(rust))
  })
  at([3.2,1.36,.7965],.7,()=>stack([2,4]))
  // Votes so far, on the inside of the glass.
