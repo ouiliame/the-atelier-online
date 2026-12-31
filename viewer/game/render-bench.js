@@ -28,8 +28,12 @@ const views={
  desks:[[19.3,1.65,-10.1],[4,1.0,-11.6],58],
  tea:[[41.3,1.6,-15.6],[47.6,.75,-17.6],58],
  press:[[17.2,1.75,-13.9],[21.1,.95,-17.1],56],
- agents:[[21.05,1.5,-14.75],[19.6,1.2,-16.7],46]
+ agents:[[21.05,1.5,-14.75],[19.6,1.2,-16.7],46],
+ hands:[[23.4,1.5,-4.6],[23.3,.95,-2.9],50],
+ face:[[21,1.62,-16],[19.9,1.5,-16.2],30]
 }
+// The two portraits are for looking at. Keep the timed cuts comparable.
+const rooms=Object.values(views).slice(0,8)
 let override=null
 const update=T.PerspectiveCamera.prototype.updateMatrixWorld
 T.PerspectiveCamera.prototype.updateMatrixWorld=function(...a){
@@ -90,7 +94,7 @@ window.bench={
  // One cold plate per view: what a cut or the first frame of a move costs.
  async still(){
   const rows=[]
-  for(const v of Object.values(views)){override=v;rows.push(frame());for(let i=0;i<3;i++)frame()}
+  for(const v of rooms){override=v;rows.push(frame());for(let i=0;i<3;i++)frame()}
   return stats(rows)
  },
  async idle(n=90){override=views.kitchen;await warm(6);const r=[];for(let i=0;i<n;i++)r.push(frame());return stats(r)},
