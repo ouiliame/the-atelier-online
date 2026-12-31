@@ -180,7 +180,7 @@ function pose(g,now,time,dt,all,quiet){
  }
 }
 
-export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
+export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign}={}){
  const room=await openRoom(canvas,progress)
  const {camera,renderer}=room
  // Only actual attendees should occupy chairs. Disable the tour cast
@@ -372,6 +372,13 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    const x=(1+point.x)*width/2,y=(1-point.y)*height/2
    const show=visible&&point.z>0&&point.z<1&&x>0&&x<width&&y>0&&y<height
    anchor(id,x,y,show)
+  }
+  // Name the other places where they stand. The page writes a transform.
+  if(sign)for(const p of byId.values()){
+   point.set(p.x,2.12,p.z)
+   const show=p.id!==place&&range(point,camera.position)>3.4&&lens.visible(point)
+   point.project(camera)
+   sign(p.id,(1+point.x)*width/2,(1-point.y)*height/2,show&&point.z>0&&point.z<1)
   }
  }
  raf=requestAnimationFrame(frame)

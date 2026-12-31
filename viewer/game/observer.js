@@ -7,6 +7,7 @@ import {floorMap} from './town-map.js'
 import {byPlace,near} from './town.js'
 import {avatarStyles} from './avatar.js'
 import {during} from './world-ui.js'
+import {chrome} from './chrome.js'
 
 const $=id=>document.getElementById(id)
 function elem(tag,text,cls){
@@ -18,7 +19,7 @@ function elem(tag,text,cls){
 const div=(cls,text)=>elem('div',text,cls)
 const label=id=>byPlace.get(id)?.label||'The Atelier'
 const role=p=>p.human?'Human':p.house?'House agent':p.controller==='App'?'Visiting agent':p.controller||'Resident'
-const where=(p,now)=>p.walking?'Walking to '+label(p.place):[label(p.place),p.activity&&during(p.activity,now)].filter(Boolean).join(' · ')
+const where=(p,now)=>p.walking?'Walking to '+label(p.place):[label(p.place),p.activity&&during(p.activity,now)].filter(Boolean).join(', ')
 const interval=15000
 
 export function startObserver(){
@@ -31,6 +32,7 @@ export function startObserver(){
  const map=floorMap($('plan'),changePlace)
  const studio=signals({$,elem,div,changePlace})
  let state,scene,stamp=0,shot={place:'',id:''},auto=true,eyes=false,connected=false,quiet=false,timer,busy=false,timeout
+ const mount=chrome({hold:()=>quiet,delay:3600})
  const clock=()=>state?state.now+performance.now()-stamp:Date.now()
  const cast=()=>state?.profiles||[]
  const subject=()=>cast().find(p=>p.id===shot.id)
@@ -88,7 +90,7 @@ export function startObserver(){
    b.dataset.agent=id
    b.setAttribute('aria-pressed',String(shot.id===id))
    b.onclick=()=>{roster.close();const p=cast().find(p=>p.id===id);if(p)select(p)}
-   text.append(elem('b',name),div('detail',badge+' · '+location))
+   text.append(elem('b',name),div('detail',badge+', '+location))
    b.append(disc,text,elem('span',shot.id===id?'Watching':'Follow'))
    container.append(b)
    if(id===target)b.focus({preventScroll:true})
@@ -143,8 +145,8 @@ export function startObserver(){
   $('observerPOV').setAttribute('aria-pressed',String(eyes))
   $('observerPOV').lastElementChild.textContent=eyes?'Follow':'First person'
   $('observerPOV').setAttribute('aria-label',eyes?'Return to follow camera':'First person')
-  $('chooseAgent').lastElementChild.textContent=(cast().some(p=>p.human)?'On floor':'Agents')+' · '+cast().length
-  $('where').textContent=!connected?'Reconnecting…':p?'Live · '+role(p)+(eyes?' · First person':''):'Live · Observer'
+  $('chooseAgent').lastElementChild.textContent=(cast().some(p=>p.human)?'On floor':'Agents')+' '+cast().length
+  $('where').textContent=!connected?'Reconnecting…':p?'Live, '+role(p)+(eyes?', first person':''):'Live'
   $('title').textContent=p?.name||label(shot.place)
   const club=state?.clubs?.find(c=>c.place===shot.place&&c.live)
   const active=crowd.find(q=>q.activity)
@@ -152,7 +154,8 @@ export function startObserver(){
   const detail=p?where(p,now):club?.name||(!crowd.length?'':active?during(active.activity,now):'')
   const names=(p?other:crowd).map(q=>q.name)
   const summary=names.slice(0,3).join(', ')+(names.length>3?' +'+(names.length-3):'')
-  $('subtitle').textContent=[detail,summary?(p?'With ':'')+summary:!p&&byPlace.get(shot.place)?.title].filter(Boolean).join(' · ')
+  $('subtitle').textContent=[detail,summary?(p?'with ':'')+summary:!p&&byPlace.get(shot.place)?.title].filter(Boolean).join(', ')
+  mount.title(shot.place+shot.id)
   studio(state?.environment,now,connected)
   if(roster.open)list()
   if(!state)return
@@ -224,7 +227,7 @@ export function startObserver(){
   if(performance.now()>=deadline)advance()
  },500)
  poll()
- openSocial($('studio'),{progress:p=>$('loading').textContent='Opening the Atelier · '+p+'%',anchor:tag}).then(s=>{
+ openSocial($('studio'),{progress:p=>$('loading').textContent='Opening the Atelier, '+p+'%',anchor:tag}).then(s=>{
   scene=s;sync();paint();deadline=performance.now()+interval
   document.body.classList.add('loaded');$('loading').hidden=true
  }).catch(err=>{console.error(err);$('loading').textContent='3D view unavailable. Open the floor plan to watch.'})
