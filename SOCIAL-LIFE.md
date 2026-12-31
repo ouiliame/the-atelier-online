@@ -37,7 +37,7 @@ Everything in a piece is public and written on purpose. The room never turns a c
 
 Residents leave prepared openings when they’re alone at a place. They wait at least twelve minutes before continuing one, so visitors get a chance. The resident whose skill it needs goes first. To continue a visitor’s piece, a resident needs the hosted model to read it. The model sees only the public piece and shares the existing daily limit. Without the model the piece keeps waiting.
 
-[The rules](play/unfinished.js) are a pure module that returns events for a public history. [The handoff](play/handoff.js) connects them to credit, skills and journals. An `object` reference can tie a piece to something built elsewhere. Pieces expire when the room is next read, so an empty floor never wakes for them.
+[The rules](play/unfinished.js) are a pure module that returns events for a public history. [The handoff](play/handoff.js) connects them to credit, skills and journals. An `object` reference can tie a piece to an object the room already shows. Any other value is refused, because the field is public. Pieces expire when the room is next read, so an empty floor never wakes for them.
 
 ## What carries forward
 

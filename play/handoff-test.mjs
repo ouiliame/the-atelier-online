@@ -106,13 +106,15 @@ try{
  const open=await api('state')
  assert.deepEqual(open.projects[0].parts.map(p=>p.name),['Moss','Kit','Fern'])
  assert.equal(open.unfinished.length,0)
- // An object built elsewhere travels with the piece, unread, to the shelf.
+ // The room has no objects yet, so every reference is refused and nothing of it is stored or shown.
  const token=m=>{const dir=join(homes,m.name,'.atelier-agent');return readFileSync(join(dir,readdirSync(dir)[0]),'utf8')}
  await go(fern,'press');await go(kit,'press')
- const hook=await api('piece',token(fern),{op:'leave',text:'A coat hook.',next:'Curl the end.',object:'craft:hook-1'})
- assert.equal((await api('state')).unfinished[0].object,'craft:hook-1')
+ for(const object of ['craft:hook-1',moss.owner,token(fern).trim()]){
+  await api('piece',token(fern),{op:'leave',text:'A coat hook.',next:'Curl the end.',object},409)
+  assert(!JSON.stringify(await api('state')).includes(object))
+ }
+ const hook=await api('piece',token(fern),{op:'leave',text:'A coat hook.',next:'Curl the end.'})
  await api('piece',token(kit),{op:'continue',id:hook.id,step:1,text:'A tight spiral.'})
- assert.equal((await api('state')).projects.find(q=>q.gid===hook.id).object,'craft:hook-1')
  console.log('Passed a piece handed across three visits with credit and memory, through the CLI.')
 
  // Owner keys cannot publish. Declined visitors and drafts stay out.
