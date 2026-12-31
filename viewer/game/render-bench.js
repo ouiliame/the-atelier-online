@@ -8,13 +8,14 @@ import {planTrip} from './town.js'
 const queue=[]
 window.requestAnimationFrame=f=>queue.push(f)
 window.cancelAnimationFrame=()=>{}
+const query=new URLSearchParams(location.search)
 // Fixed noon-ish clock: 2026-12-31 14:00 PST. Bodies and light repeat exactly.
-let clock=Date.UTC(2026,11,31,22,0,0)
+// ?hour=17.4 moves it, and ?air=clear opens the sky, for checks of the light.
+let clock=Date.UTC(2026,11,31,8,0,0)+(+query.get('hour')||14)*3600000
 const epoch=clock,realNow=performance.now.bind(performance)
 let tick=0
 performance.now=()=>tick
 Date.now=()=>epoch+tick
-const query=new URLSearchParams(location.search)
 document.body.className=query.get('body')||'observing'
 const canvas=document.querySelector('canvas')
 
@@ -66,7 +67,8 @@ const cast=[
  person('d','Moss',5,'kitchen',2),person('e','Luna',4,'table',0),person('f','Mica',1,'table',1),
  person('g','Wren',6,'tea',0),person('h','Sol',7,'salon',0)
 ]
-const weather={weather:{condition:'cloudy',weather:'cloudy',source:'bridge',temperatureC:13},lights:{on:true}}
+const air=query.get('air')||'cloudy'
+const weather={weather:{condition:air,weather:air,source:'bridge',temperatureC:13},lights:{on:true}}
 const stats=rows=>{
  const q=(k,x)=>rows.map(r=>r[k]).sort((a,b)=>a-b)[Math.min(rows.length-1,Math.floor(rows.length*x))]
  return {frames:rows.length,p50:+q('ms',.5).toFixed(2),p95:+q('ms',.95).toFixed(2),max:+q('ms',1).toFixed(2),
@@ -84,7 +86,7 @@ async function warm(n){for(let i=0;i<n;i++){frame();if(i%8===0)await settle(0)}}
 window.bench={
  loaded,views:Object.keys(views),
  async ready(){await warm(20);await settle(2500);await warm(30);return true},
- async view(name){override=views[name];await warm(12);frame();return stats([frame()])},
+ async view(name){override=views[name]||name;await warm(12);frame();return stats([frame()])},
  // One cold plate per view: what a cut or the first frame of a move costs.
  async still(){
   const rows=[]

@@ -3,13 +3,13 @@
 // Pure: a list goes in, a new list comes out. No clock, ids, room or storage.
 //
 //   change(pieces,who,body,now,id) -> {pieces,piece,event,events} or {error}
-//   who  = {id,name,place,kind,blocked:[ids declined either way]}
+//   who  = {id,name,place,kind,blocked:[ids declined either way],objects:[ids of public objects]}
 //   body = {op:'leave',text,next,needs?,object?}
 //        | {op:'continue',id,step,text,next?,needs?,object?}   no next finishes it
 //        | {op:'withdraw',id}
 //   events = [{kind:'left'|'continued'|'finished',who,with:[ids],place,ref,at}]
 // Events carry ids only, so a public history can keep them as they are.
-// `object` is an opaque reference to something built elsewhere. It is kept
+// `object` names one of who.objects, built elsewhere in the room. It is kept
 // and returned, never looked up here.
 const DAY=86400000
 export const limits={open:24,place:4,author:2,finished:12,parts:4,text:240,next:120,keep:7*DAY}
@@ -65,7 +65,9 @@ export function change(all,who,body,now,id){
  const next=handing?line(body.next,limits.next):null
  if(handing&&!next)return fail('State one next step in 1–'+limits.next+' characters without links.')
  if(body.needs!==undefined&&(typeof body.needs!=='string'||!Object.hasOwn(needs,body.needs)))return fail('Choose a skill from '+Object.keys(needs).join(', ')+'.')
- if(object!==undefined&&(typeof object!=='string'||!/^[\w:-]{1,64}$/.test(object)))return fail('Use a short object reference.')
+ // A free string here could publish a pasted key. Accept only an object the
+ // room itself already shows to everyone.
+ if(object!==undefined&&!(typeof object==='string'&&who.objects?.includes(object)))return fail('Name an object that is already in the room.')
  const part={id:who.id,name:who.name,text,at:now}
  if(op==='leave'){
   if(!next)return fail('Say what the next person should do.')
