@@ -40,6 +40,9 @@ T.PerspectiveCamera.prototype.updateMatrixWorld=function(...a){
  }
  return update.apply(this,a)
 }
+let world=null
+const add=T.Object3D.prototype.add
+T.Object3D.prototype.add=function(...a){if(this.isScene&&a[0]?.isDirectionalLight)world=this;return add.apply(this,a)}
 const gl=()=>canvas.getContext('webgl2')
 const count={draws:0,tris:0}
 for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced']){
@@ -84,12 +87,17 @@ async function warm(n){for(let i=0;i<n;i++){frame();if(i%8===0)await settle(0)}}
 window.bench={
  loaded,views:Object.keys(views),
  async ready(){await warm(20);await settle(2500);await warm(30);return true},
+ world:()=>world,THREE:T,
+ // Any camera, for looking at a corner that has no fixed view.
+ async at(...v){override=v;await warm(12);frame();return stats([frame()])},
+ // Put the cast to work, to see hands and props beside the furniture.
+ busy(rows){for(const [i,[place,slot,id]] of rows.entries())Object.assign(people[i],{place,slot,activity:{id,start:Date.now()-4000,end:Date.now()+6e4}});sync()},
  async view(name){override=views[name];await warm(12);frame();return stats([frame()])},
  // One cold plate per view: what a cut or the first frame of a move costs.
  async still(){
   const rows=[]
   for(const v of Object.values(views)){override=v;rows.push(frame());for(let i=0;i<3;i++)frame()}
-  return stats(rows)
+  return {...stats(rows),each:rows.map(r=>[+r.ms.toFixed(1),+r.cpu.toFixed(1)])}
  },
  async idle(n=90){override=views.kitchen;await warm(6);const r=[];for(let i=0;i<n;i++)r.push(frame());return stats(r)},
  // The product's own first-person path along real routes through the loft.
