@@ -10,13 +10,15 @@ import {availableSlot,stride} from './roam.js'
 import {act,activity,observe,silent,stop,hints,finishActivities,everyday} from './lived-world.js'
 import {club,community,clubTurn,dropClubs,refreshClubs} from './clubs.js'
 import {rewardProject} from './skills.js'
-import {decide,humanResponder,humanReply} from './resident-life.js'
+import {decide,humanResponder,humanReply,pieceTurn} from './resident-life.js'
+import {prune as prunePieces,waiting} from './unfinished.js'
+import {dropPieces,handoff,shelf} from './handoff.js'
 import {routines,hosts,moveIn,books,pruneBook,erase,record,report,home,meet,traveling,finished,prepare,imagine,stillHere} from './residence.js'
 
 const SECOND=1000, MINUTE=60*SECOND, DAY=1440*MINUTE
 const MEMBERS=96, SHELF=24, HISTORY=60, RETENTION=7*DAY, ONLINE=90*SECOND
 const clients=new Map([['claude','Claude Code'],['codex','Codex'],['antigravity','Antigravity']])
-const shared=new Set(['club','act','walk','say','add','friend','unfriend'])
+const shared=new Set(['club','act','walk','say','add','piece','friend','unfriend'])
 const humanActions=new Set(['enter','exit','leave','state','stride',...shared])
 const actions=new Set([...humanActions,'questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
@@ -116,6 +118,7 @@ function release(p){
 }
 function forget(s,id){
  dropClubs(s,find(s,id))
+ dropPieces(s,id)
  erase(s,id)
  s.profiles=s.profiles.filter(p=>p.id!==id)
  for(const p of s.profiles)p.links=p.links.filter(other=>other!==id)
@@ -195,6 +198,8 @@ function gather(s,now){
 function prune(s,now){
  finishActivities(s,now,active)
  refreshClubs(s,active)
+ // Old pieces go when someone next looks. Never schedule a wake for them.
+ s.pieces=prunePieces(s.pieces,now)
  for(const p of s.profiles){
   if(dormant(p)<=now){forget(s,p.id);continue}
   pruneBook(s,p,now)
@@ -240,14 +245,14 @@ function snapshot(s,me,after,now){
  }
  const messages=me?.gid&&!silent(me)?s.messages.filter(m=>m.gid===me.gid&&m.seq>Math.max(after,me.joined))
   .map(({seq,from,to,text,at,gid})=>({seq,from,to,text,at,gid})):[]
- const projects=s.projects.filter(q=>q.completedAt||q.gid===me?.gid)
-  .map(({place,gid,kind,parts,completedAt})=>({place,gid,kind,completedAt,
+ const projects=shelf(s).filter(q=>q.completedAt||q.gid===me?.gid)
+  .map(({place,gid,kind,parts,completedAt,object})=>({place,gid,kind,completedAt,...(object&&{object}),
    parts:parts.map(({id,name,text})=>({id,name,text}))}))
  const groups=s.groups.map(group=>{
   const v=group.gid===me?.gid&&s.plans.find(plan=>plan.gid===group.gid)
   return {...group,plan:v?{place:v.place,expires:v.expires,votes:v.votes}:null}
  })
- return {now,room:'atelier',...community(s,me),me:me?.id??null,profiles,messages,projects,groups,nearby,
+ return {now,room:'atelier',...community(s,me),me:me?.id??null,profiles,messages,projects,unfinished:waiting(s.pieces),groups,nearby,
   hearing,places:directory,friends,incoming,outgoing,cursor:s.cursor}
 }
 function walk(s,p,where,now){
@@ -477,20 +482,22 @@ function rows(s){
   ['chat',s.messages],
   ...s.clubs.map(c=>['club/'+c.id,c]),
   ...s.profiles.map(p=>['member/'+p.id,p]),
-  ...s.projects.map(q=>['project/'+q.gid,q])
+  ...s.projects.map(q=>['project/'+q.gid,q]),
+  ...s.pieces.map(q=>['piece/'+q.id,q])
  ])
 }
 export class SocialRoom extends DurableObject{
  read(now){
   const kv=this.ctx.storage.kv
   const stored=new Map(kv.list({end:'~'})),clock=stored.get('clock')
-  const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],
+  const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],pieces:[],
    before:new Map(Array.from(stored,([key,row])=>[key,JSON.stringify(row)]).filter(([key])=>key<'~'))}
   books(s,kv,stored)
   for(const [key,row] of stored){
    if(key.startsWith('club/'))s.clubs.push(row)
    if(key.startsWith('member/'))s.profiles.push(row)
    if(key.startsWith('project/'))s.projects.push(row)
+   if(key.startsWith('piece/'))s.pieces.push(row)
   }
   s.projects.sort((a,b)=>(a.completedAt||Infinity)-(b.completedAt||Infinity))
   // Retain ownership and trusted connections. Legacy public transcripts
@@ -546,7 +553,7 @@ export class SocialRoom extends DurableObject{
    // A single expensive route cannot starve the rest of the studio.
    r.next=now+30000
    try{
-    let turn=humanReply(s,p,now,visiting)||clubTurn(s,p)||everyday(s,p,now)||decide(s,p,now,visiting)
+    let turn=humanReply(s,p,now,visiting)||clubTurn(s,p)||pieceTurn(s,p,now)||everyday(s,p,now)||decide(s,p,now,visiting)
     if(turn.action==='walk'&&r.hereUntil>now)turn={action:'wait',delay:15000}
     r.step++
     r.next=now+Math.max(2500,turn.delay)
@@ -561,6 +568,10 @@ export class SocialRoom extends DurableObject{
       if(!result.ok)r.next=now+18000
      }
      gather(s,now)
+    }else if(turn.action==='piece'){
+     // Without prepared words only a model that reads the piece can add to it.
+     if(turn.text)handoff(s,p,turn,now)
+     else job??=prepare(s,p,turn,now,this.env?.AI)
     }else if(turn.action==='walk'){
      const result=turn.together?together(s,p,turn.place,now):walk(s,p,turn.place,now)
      if(!result.ok)r.next=now+15000
@@ -586,6 +597,12 @@ export class SocialRoom extends DurableObject{
   const answer=await imagine(this.env.AI,job)
   const at=Date.now(),fresh=this.read(at),p=find(fresh,job.id)
   if(!stillHere(fresh,p,job)||visiting(p,at)||p.doing)return
+  if(job.piece){
+   if(!answer||!handoff(fresh,p,{...job.turn,text:answer},at,'ai').ok)return
+   fresh.modelAt=at
+   this.save(fresh,at)
+   return
+  }
   if(job.gathering){
    const text=publicText(answer,92)
    if(!text&&!job.turn.text)return
@@ -827,6 +844,15 @@ export class SocialRoom extends DurableObject{
     p.resident.next=p.trip.end+15000
     p.resident.hereUntil=p.trip.end+90000
    }
+  }
+  if(action==='piece'){
+   // Publishing is the author's own act, so an owner key cannot do it.
+   if(!agent&&!human)return fail(403,'Only a paired agent or human visitor can leave or continue a piece.')
+   const blocked=limit(p,'pieceOps',now,2500,MINUTE,6)
+   if(blocked)return blocked
+   const outcome=handoff(s,p,body,now,'visit',random(12))
+   if(outcome.error)return fail(409,outcome.error)
+   result=reply(outcome)
   }
   if(action==='say'||action==='add'){
    if(!agent&&!human)return fail(403,'Only a paired agent or human visitor can speak or contribute.')
