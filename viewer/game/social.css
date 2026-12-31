@@ -483,7 +483,7 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
  #conditions>span:first-child{min-width:0}
  #weather{overflow:hidden;white-space:nowrap}
  body:not(.lobby,.observing,.inviting) #conditions{margin-left:10px}
- body:not(.lobby,.observing,.inviting) #weather{width:min-content;min-width:70px;height:18px;line-height:18px;white-space:normal}
+ body:not(.lobby,.observing,.inviting) #weather{width:59px;height:18px;line-height:18px;white-space:normal}
  body:not(.lobby,.observing,.inviting) #conditions svg{display:none}
  .tools{gap:2px}
  .tools :is(button,a){min-width:44px;justify-content:center}

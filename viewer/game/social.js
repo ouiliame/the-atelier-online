@@ -1086,7 +1086,7 @@ function hail(x,y,on){
  if(b.hidden)b.hidden=false
  // Beside the person when they are in view, otherwise above the other verb.
  if(on){const half=b.half||=b.offsetWidth/2+8;x=Math.max(half,Math.min(Math.min(leafEdge,innerWidth)-half,x))}
- else{x=innerWidth/2;y=leafTop-($('reach').hidden?-18:44)}
+ else{x=innerWidth/2;const alone=$('reach').hidden;y=leafTop-(phone.matches?alone?104:160:alone?-18:44)}
  b.style.transform='translate3d('+x.toFixed(1)+'px,'+(y-46).toFixed(1)+'px,0) translate(-50%,-100%)'
 }
 // Places are named while someone is looking around, never over a page.
