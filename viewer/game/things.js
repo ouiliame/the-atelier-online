@@ -14,6 +14,13 @@ const srgb=v=>Math.round(255*Math.max(0,Math.min(1,v<=.0031308?v*12.92:1.055*v**
 // A portrait from the object's own triangles, drawn once on a flat canvas.
 // The room's renderer never hears about it.
 export function portray(canvas,design){
+ const all=design.spec.parts.length
+ if(!design.built||design.built.length>=all)return draw(canvas,design)
+ // Unfinished: the plan shows faintly, and what exists stands in front.
+ const frame=draw(canvas,{...design,built:undefined},.26)
+ if(design.built.length)draw(canvas,design,1,frame)
+}
+function draw(canvas,design,alpha=1,frame){
  const pen=()=>({position:[],normal:[],color:[],kind:[],own:[],up:[],tint:[],index:[]}),a=pen(),b=pen()
  bake(design,{x:0,y:0,z:0,yaw:.52},a,b,false)
  const ctx=canvas.getContext('2d'),W=canvas.width,H=canvas.height,tilt=.27,c=Math.cos(tilt),s=Math.sin(tilt),faces=[]
@@ -36,8 +43,9 @@ export function portray(canvas,design){
   }
  }
  if(!faces.length)return
- const k=Math.min(W*.74/(r-l||1),H*.7/(m-t||1)),x=(W-(l+r)*k)/2,y=H*.86-m*k
- ctx.clearRect(0,0,W,H)
+ const {k,x,y}=frame||(k=>({k,x:(W-(l+r)*k)/2,y:H*.86-m*k}))(Math.min(W*.74/(r-l||1),H*.7/(m-t||1)))
+ if(!frame)ctx.clearRect(0,0,W,H)
+ ctx.globalAlpha=alpha
  // The shelf it stands on.
  const g=ctx.createRadialGradient(W/2,H*.86,2,W/2,H*.86,W*.42)
  g.addColorStop(0,'#0009');g.addColorStop(1,'#0000')
@@ -46,8 +54,10 @@ export function portray(canvas,design){
  for(const f of faces.sort((p,q)=>p.z-q.z)){
   ctx.beginPath();ctx.moveTo(x+f.A[0]*k,y+f.A[1]*k);ctx.lineTo(x+f.B[0]*k,y+f.B[1]*k);ctx.lineTo(x+f.C[0]*k,y+f.C[1]*k);ctx.closePath()
   ctx.fillStyle=f.fill;ctx.fill()
-  if(!f.glass){ctx.strokeStyle=f.fill;ctx.stroke()}
+  if(!f.glass&&alpha===1){ctx.strokeStyle=f.fill;ctx.stroke()}
  }
+ ctx.globalAlpha=1
+ return {k,x,y}
 }
 
 export function gallery({elem,div,button,label,load}){
