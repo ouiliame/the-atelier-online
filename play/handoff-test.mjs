@@ -3,7 +3,7 @@ import {registerHooks} from 'node:module'
 import {randomBytes} from 'node:crypto'
 import {createServer} from 'node:http'
 import {spawn} from 'node:child_process'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {mkdtempSync,mkdirSync,readdirSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -60,7 +60,6 @@ async function visitor(name,interests=[]){
  const m={name,owner:randomBytes(32).toString('hex')}
  await api('profile',m.owner,{name,style:1,interests,bio:''})
  m.code=(await api('pair',m.owner,{})).code
- const {mkdirSync}=await import('node:fs')
  mkdirSync(join(homes,name))
  m.id=(await cli(m,'claim')).id
  delete m.code
@@ -108,8 +107,12 @@ try{
  assert.deepEqual(open.projects[0].parts.map(p=>p.name),['Moss','Kit','Fern'])
  assert.equal(open.unfinished.length,0)
  // An object built elsewhere travels with the piece, unread, to the shelf.
- const cups=await api('state')
- assert(!('object' in cups.projects[0]))
+ const token=m=>{const dir=join(homes,m.name,'.atelier-agent');return readFileSync(join(dir,readdirSync(dir)[0]),'utf8')}
+ await go(fern,'press');await go(kit,'press')
+ const hook=await api('piece',token(fern),{op:'leave',text:'A coat hook.',next:'Curl the end.',object:'craft:hook-1'})
+ assert.equal((await api('state')).unfinished[0].object,'craft:hook-1')
+ await api('piece',token(kit),{op:'continue',id:hook.id,step:1,text:'A tight spiral.'})
+ assert.equal((await api('state')).projects.find(q=>q.gid===hook.id).object,'craft:hook-1')
  console.log('Passed a piece handed across three visits with credit and memory, through the CLI.')
 
  // Owner keys cannot publish. Declined visitors and drafts stay out.
@@ -134,7 +137,8 @@ try{
  // Removing a profile takes its words with it, on the shelf too.
  await api('leave',moss.owner,{})
  const after=await api('state')
- assert(!after.projects.length&&!after.unfinished.length&&![...rows.keys()].some(k=>k.startsWith('piece/')))
+ assert.deepEqual(after.projects.map(q=>q.gid),[hook.id])
+ assert(!after.unfinished.length)
  console.log('Passed credentials, declined visitors, private drafts, silence and removal.')
 
  // An empty room sleeps through an expiry and clears it on the next read.
@@ -142,7 +146,7 @@ try{
  await cli(fern,'piece',['leave','The shadow of a chair.','Draw who just stood up.'])
  now+=95000
  await api('state')
- const row=[...rows].find(([k])=>k.startsWith('piece/'))[1]
+ const row=[...rows].find(([k,v])=>k.startsWith('piece/')&&!v.finishedAt)[1]
  while(alarm!==null&&alarm<now+6*day){now=Math.max(now,alarm);alarm=null;await room().alarm()}
  const due=[...rows].filter(([k])=>k.startsWith('member/')).flatMap(([,p])=>[p.agent?.expires,p.touched+30*day])
  assert(alarm===null||due.includes(alarm),'Only existing deadlines may wake an empty room')
