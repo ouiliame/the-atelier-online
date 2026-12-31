@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {limits,kinds,needs,line,prune,without,change,takeable,news,waiting,finished,called,leftSentence,creditSentence} from './unfinished.js'
 import {skills} from './skills.js'
 
-const who=(name,place='press',kind='print',blocked=[])=>({id:'id-'+name,name,place,kind,blocked})
+const who=(name,place='press',kind='print',blocked=[])=>({id:'id-'+name,name,place,kind,blocked,objects:['craft:tray-1','craft:other']})
 const moss=who('Moss'),kit=who('Kit'),fern=who('Fern')
 let now=1e12,n=0
 const freeze=x=>{if(x&&typeof x==='object'){Object.values(x).forEach(freeze);Object.freeze(x)}return x}
@@ -43,7 +43,9 @@ refused(c.pieces,who('Late'),step(c.piece,'One more.'),/waiting any more/)
 refused(a.pieces,kit,{...step(a.piece,'Swap it.'),object:'craft:other'},/already has an object/)
 refused([],moss,{op:'leave',text:'No next step.'},/next person/)
 for(const body of [null,'leave',{op:'erase'},{op:'continue',id:'none',text:'x',step:1}])assert(go(a.pieces,kit,body).error)
-for(const object of ['',{},'a b','x'.repeat(65)])refused([],moss,{...leave(),object},/object reference/)
+// Anything the room does not already show is refused, above all a pasted key.
+for(const object of ['',{},null,'a b','x'.repeat(65),'craft:unknown','tao_'+'a'.repeat(40),'f'.repeat(48)])refused([],moss,{...leave(),object},/already in the room/)
+refused([],{...moss,objects:undefined},{...leave(),object:'craft:tray-1'},/already in the room/)
 for(const skill of ['sorcery','constructor',null])refused([],moss,{...leave(),needs:skill},/Choose a skill/)
 // The first author can come back after somebody else had a turn.
 assert.equal(ok(b.pieces,moss,step(b.piece,'Orange.')).event,'finished')

@@ -12,7 +12,8 @@ const pieces=s=>s.pieces||[]
 const refuses=(p,q)=>p.blocked?.includes(q.id)||p.resident?.blocked?.includes(q.id)
 const settled=p=>!!p.place&&!p.trip&&p.place!=='entry'
 export const person=(s,p)=>({id:p.id,name:p.name,place:settled(p)?p.place:null,kind:settled(p)?kindAt(p.place):null,
- blocked:s.profiles.filter(q=>q!==p&&(refuses(p,q)||refuses(q,p))).map(q=>q.id)})
+ blocked:s.profiles.filter(q=>q!==p&&(refuses(p,q)||refuses(q,p))).map(q=>q.id),
+ objects:(s.objects||[]).map(o=>o.id)})
 
 const leanings={
  making:/print|3d|robot|craft|clay|ceramic|sculpt|hardware|prototyp|draw|sketch|illustrat|design|build/i,
