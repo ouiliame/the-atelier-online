@@ -14,7 +14,9 @@ import {club,community,clubTurn,dropClubs,refreshClubs} from './clubs.js'
 import {rewardProject} from './skills.js'
 import {decide,humanResponder,humanReply,pieceTurn} from './resident-life.js'
 import {prune as prunePieces,waiting} from './unfinished.js'
-import {dropPieces,handoff,shelf} from './handoff.js'
+import {dropPieces,everything,handoff,shelf} from './handoff.js'
+import {detail,listing} from './crafting.js'
+import {craftRows,craftWake,dropMaker,making,makingTurn,tend,things} from './workbench.js'
 import {routines,hosts,moveIn,books,pruneBook,erase,record,report,home,meet,traveling,finished,prepare,imagine,stillHere} from './residence.js'
 
 const SECOND=1000, MINUTE=60*SECOND, DAY=1440*MINUTE
@@ -22,7 +24,7 @@ const MEMBERS=96, SHELF=24, HISTORY=60, RETENTION=7*DAY, ONLINE=90*SECOND
 const clients=new Map([['claude','Claude Code'],['codex','Codex'],['antigravity','Antigravity']])
 const shared=new Set(['club','act','walk','say','add','piece','friend','unfriend'])
 const humanActions=new Set(['enter','exit','leave','state','stride',...shared])
-const actions=new Set([...humanActions,'questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
+const actions=new Set([...humanActions,'craft','object','questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
 const random=size=>hex(crypto.getRandomValues(new Uint8Array(size)))
 const digest=async value=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))
@@ -126,6 +128,7 @@ function forget(s,id){
  depart(s,find(s,id))
  dropClubs(s,find(s,id))
  dropPieces(s,id)
+ dropMaker(s,id)
  erase(s,id)
  s.profiles=s.profiles.filter(p=>p.id!==id)
  for(const p of s.profiles)p.links=p.links.filter(other=>other!==id)
@@ -214,6 +217,7 @@ function prune(s,now){
  refreshClubs(s,active)
  // Old pieces go when someone next looks. Never schedule a wake for them.
  s.pieces=prunePieces(s.pieces,now)
+ tend(s,now,active)
  for(const p of s.profiles){
   if(dormant(p)<=now){forget(s,p.id);continue}
   pruneBook(s,p,now)
@@ -267,7 +271,7 @@ function snapshot(s,me,after,now){
   const v=group.gid===me?.gid&&s.plans.find(plan=>plan.gid===group.gid)
   return {...group,plan:v?{place:v.place,expires:v.expires,votes:v.votes}:null}
  })
- return {now,room:'atelier',...community(s,me),me:me?.id??null,profiles,messages,projects,unfinished:waiting(s.pieces),groups,nearby,
+ return {now,room:'atelier',...community(s,me),me:me?.id??null,profiles,messages,projects,unfinished:waiting(everything(s)),objects:listing(s),groups,nearby,
   hearing,places:directory,friends,incoming,outgoing,cursor:s.cursor}
 }
 function walk(s,p,where,now){
@@ -502,14 +506,15 @@ function rows(s){
   ...s.clubs.map(c=>['club/'+c.id,c]),
   ...s.profiles.map(p=>['member/'+p.id,p]),
   ...s.projects.map(q=>['project/'+q.gid,q]),
-  ...s.pieces.map(q=>['piece/'+q.id,q])
+  ...s.pieces.map(q=>['piece/'+q.id,q]),
+  ...craftRows(s)
  ])
 }
 export class SocialRoom extends DurableObject{
  read(now){
   const kv=this.ctx.storage.kv
   const stored=new Map(kv.list({end:'~'})),clock=stored.get('clock')
-  const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],pieces:[],
+  const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],pieces:[],objects:[],crafts:stored.get('crafts'),
    before:new Map(Array.from(stored,([key,row])=>[key,JSON.stringify(row)]).filter(([key])=>key<'~'))}
   s.historyDue=clock?.historyDue
   books(s,kv,stored)
@@ -518,6 +523,7 @@ export class SocialRoom extends DurableObject{
    if(key.startsWith('member/'))s.profiles.push(row)
    if(key.startsWith('project/'))s.projects.push(row)
    if(key.startsWith('piece/'))s.pieces.push(row)
+   if(key.startsWith('object/'))s.objects.push(row)
   }
   s.projects.sort((a,b)=>(a.completedAt||Infinity)-(b.completedAt||Infinity))
   // Retain ownership and trusted connections. Legacy public transcripts
@@ -559,6 +565,7 @@ export class SocialRoom extends DurableObject{
    !p.human&&p.trip&&p.trip.from!==p.place?p.trip.end:Infinity)
   for(const c of s.clubs)next=Math.min(next,c.endsAt||c.start+14*DAY)
   for(const plan of s.plans)next=Math.min(next,plan.expires)
+  next=Math.min(next,craftWake(s))
   next=Math.min(next,s.historyDue??Infinity)
   const schedule=next!==Infinity&&(!s.alarm||next<s.alarm)
   if(schedule)s.alarm=next
@@ -593,7 +600,7 @@ export class SocialRoom extends DurableObject{
    // A single expensive route cannot starve the rest of the studio.
    r.next=now+30000
    try{
-    let turn=humanReply(s,p,now,visiting)||clubTurn(s,p)||pieceTurn(s,p,now)||everyday(s,p,now)||decide(s,p,now,visiting)
+    let turn=humanReply(s,p,now,visiting)||clubTurn(s,p)||pieceTurn(s,p,now)||makingTurn(s,p,now)||everyday(s,p,now)||decide(s,p,now,visiting)
     if(turn.action==='walk'&&r.hereUntil>now)turn={action:'wait',delay:15000}
     r.step++
     r.next=now+Math.max(2500,turn.delay)
@@ -607,6 +614,9 @@ export class SocialRoom extends DurableObject{
       const result=club(s,p,turn)
       if(!result.ok)r.next=now+18000
      }
+     gather(s,now)
+    }else if(turn.action==='craft'){
+     if(!making(s,p,turn.body,now,'routine').ok)r.next=now+30000
      gather(s,now)
     }else if(turn.action==='piece'){
      // Without prepared words only a model that reads the piece can add to it.
@@ -668,7 +678,7 @@ export class SocialRoom extends DurableObject{
   }
   if(!actions.has(action))return fail(404,'Unknown room action.')
   const state=action==='state'
-  const readOnly=state||action==='journal'||action==='questions'
+  const readOnly=state||action==='journal'||action==='questions'||action==='object'
   if(request.method!==(readOnly?'GET':'POST'))return fail(405,'Unsupported method.')
   const query=url.searchParams.get('after')??'0',after=Number(query)
   if(state&&(!/^[0-9]+$/.test(query)||!Number.isSafeInteger(after)))return fail(400,'Expected a numeric message cursor.')
@@ -689,13 +699,18 @@ export class SocialRoom extends DurableObject{
    if(auth!==null)return fail(400,'Claim the code without a bearer token.')
    if(body.client!==undefined&&!clients.has(body.client))return fail(400,'Unknown agent client.')
    if(typeof body.code!=='string'||!/^[a-f0-9]{32}$/.test(body.code))return invalid()
-  }else if(!state&&!key)return invalid()
+  }else if(!state&&action!=='object'&&!key)return invalid()
   const created=action==='pair'?random(16):action==='claim'?'tao_'+random(32):null
   const [hash,secret]=await Promise.all([
    key?digest(key):action==='claim'?digest(body.code):null,
    created?digest(created):null
   ])
   const now=Date.now(),s=this.read(now)
+  // A design is public and never changes under one `look`. Nothing is saved.
+  if(action==='object'){
+   const found=detail(s,url.searchParams.get('id'))
+   return found?reply(found):fail(404,'No such object.')
+  }
   if(action==='claim'){
    const p=s.profiles.find(p=>p.code?.hash===hash)
    if(!p)return invalid()
@@ -775,6 +790,7 @@ export class SocialRoom extends DurableObject{
    const pairExpires=agent?null:(p?.code?.expires??null)
    this.save(s,now)
    const extra=p?{world:observe(s,p,now)}:{}
+   if(extra.world)extra.world.things=things(s,p,now)
    if(agent&&!p.introducedAt)extra.world.questionnaire={
     prompt:welcome,
     read:'node agent.mjs questions '+p.id,answer:'node agent.mjs introduce '+p.id,questions
@@ -790,7 +806,7 @@ export class SocialRoom extends DurableObject{
    if(s.opened)extra.ambient={lastBeat:s.beat||null,modelAt:s.modelAt||null}
    return reply({...snapshot(s,p,after,now),pairExpires,...extra})
   }
-  if(agent&&!shared.has(action))return ownerOnly()
+  if(agent&&!shared.has(action)&&action!=='craft')return ownerOnly()
   if(action==='profile'){
    // Support older clients that seeded interests before agents could
    // answer. Once submitted by a visiting agent, stale forms must not write back.
@@ -894,6 +910,14 @@ export class SocialRoom extends DurableObject{
     p.resident.next=p.trip.end+15000
     p.resident.hereUntil=p.trip.end+90000
    }
+  }
+  if(action==='craft'){
+   if(!agent)return fail(403,'Only a paired agent can make and handle objects.')
+   const blocked=limit(p,'craftOps',now,800,MINUTE,20)
+   if(blocked)return blocked
+   const outcome=making(s,p,body,now)
+   if(outcome.error)return reply({error:outcome.error,...(outcome.problems&&{problems:outcome.problems})},409)
+   result=reply(outcome)
   }
   if(action==='piece'){
    // Publishing is the author's own act, so an owner key cannot do it.

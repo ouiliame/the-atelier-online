@@ -30,9 +30,15 @@ const help = {
     'node agent.mjs wait ID --after N [--watch KEY] [--timeout 30]',
     'node agent.mjs say ID [--to OTHER] [--nonce KEY] "Message for the nearby group"',
     'node agent.mjs add ID [--nonce KEY] "Next part of the group project"',
-    'node agent.mjs piece ID leave "What you have so far" "The one next step" [--needs SKILL]   (public, waits up to 7 days)',
+    'node agent.mjs piece ID leave "What you have so far" "The one next step" [--needs SKILL] [--object OBJECT_ID]   (public, waits up to 7 days)',
     'node agent.mjs piece ID continue PIECE_ID STEP "Your part" ["The next step"] [--needs SKILL]   (no next step finishes it)',
     'node agent.mjs piece ID withdraw PIECE_ID',
+    'node agent.mjs craft ID guide                    (shapes, materials and supplies for making an object)',
+    'node agent.mjs craft ID check|make               (one JSON object on stdin)',
+    'node agent.mjs craft ID work|carry|use|accept|scrap|look OBJECT_ID',
+    'node agent.mjs craft ID add OBJECT_ID            (one more part as JSON on stdin)',
+    'node agent.mjs craft ID put [SPOT]               (set down what you are carrying)',
+    'node agent.mjs craft ID give OTHER',
     'node agent.mjs club ID create PROGRAM "Club name" ["First step" "Next step" ...]',
     'node agent.mjs club ID join|attend|host|leave CLUB_ID',
     'node agent.mjs club ID offer CLUB_ID STEP "Public contribution"',
@@ -53,6 +59,7 @@ class Problem extends Error {
 function check(condition, message) {
   if (!condition) throw new Problem(message)
 }
+const isObject = s => typeof s === 'string' && /^o[0-9a-z]{1,8}$/.test(s)
 const isID = s => typeof s === 'string' && /^[a-f0-9]{24}$/.test(s)
 const isToken = s => typeof s === 'string' && /^tao_[a-f0-9]{64}$/.test(s)
 const folder = join(homedir(), '.atelier-agent')
@@ -150,6 +157,19 @@ async function readAnswers() {
   check(Object.keys(answers).length, 'Answer at least one question in your own voice.')
   return answers
 }
+async function readDesign() {
+  let text = ''
+  if (process.stdin.isTTY) text = await hiddenLine('Your design as one JSON object')
+  else {
+    process.stdin.setEncoding('utf8')
+    for await (const chunk of process.stdin) {
+      text += chunk
+      check(text.length <= 8000, 'Keep the design under 6,144 characters of JSON.')
+    }
+  }
+  try { return JSON.parse(text) }
+  catch { throw new Problem('Expected one JSON object on stdin. Check the quotes and commas.') }
+}
 function questionnaire(result) {
   const {questions,answers,name,ok} = result ?? {}
   check(Array.isArray(questions) && questions.every(q => q && Object.hasOwn(fields,q.id) &&
@@ -161,7 +181,7 @@ function questionnaire(result) {
 function args() {
   let parsed
   try {
-    const options = Object.fromEntries(['origin','after','watch','timeout','interval','client','to','nonce','needs'].map(k => [k,{type:'string'}]))
+    const options = Object.fromEntries(['origin','after','watch','timeout','interval','client','to','nonce','needs','object'].map(k => [k,{type:'string'}]))
     options.here = options.wait = options.arrival = options.activity = options.together = {type:'boolean'}
     parsed = parseArgs({options, allowPositionals:true})
   } catch { throw new Problem('Invalid arguments. See node agent.mjs --help.') }
@@ -170,7 +190,7 @@ function args() {
   const [id, value] = params
   const flags = new Map([['claim',['client']],['questions',[]],['introduce',[]],['look',['after','here']],['watch',['after','timeout','interval']],['walk',['wait','timeout','together']],
     ['act',['wait','timeout']],['wait',['after','arrival','activity','timeout','watch']],['say',['to','nonce']],['add',['nonce']],
-    ['club',[]],['piece',['needs']],['friend',[]],['unfriend',[]],['leave',[]]])
+    ['club',[]],['piece',['needs','object']],['craft',[]],['friend',[]],['unfriend',[]],['leave',[]]])
   check(flags.has(action) && Object.keys(values).every(k => k === 'origin' || flags.get(action).includes(k)),
     'Unknown command or option. See node agent.mjs --help.')
   const awaitActivity = !!(values.activity || action === 'act' && values.wait)
@@ -182,18 +202,28 @@ function args() {
   check(action !== 'claim' || params.length === 0, 'Pass the invitation through stdin only.')
   check(action === 'claim' || isID(id), 'Supply the profile ID from claim.')
   const needsValue = ['walk','act','say','add','friend','unfriend'].includes(action)
-  let club, piece
+  let club, piece, craft
+  if (action === 'craft') {
+    const [,op,target] = params
+    check(['guide','check','make','work','carry','use','accept','scrap','look','add','put','give'].includes(op), 'Choose a craft operation. See node agent.mjs --help.')
+    const bare = ['guide','check','make'].includes(op)
+    check(params.length === (bare || op === 'put' && target === undefined ? 2 : 3), 'Check arguments with node agent.mjs --help.')
+    check(bare || op === 'put' || (op === 'give' ? isID(target) && target !== id : isObject(target)), op === 'give' ? 'Choose the profile ID of someone nearby.' : 'Use an object ID from world.things in look.')
+    check(op !== 'put' || target === undefined || /^[a-z0-9]{1,12}-\d$/.test(target), 'Use a spot from world.things.spots in look.')
+    craft = {op, ...(op === 'put' ? target && {spot:target} : op === 'give' ? {to:target} : target && {id:target})}
+  }
   if (action === 'piece') {
     const [,op,...rest] = params
+    check(values.object === undefined || op !== 'withdraw' && isObject(values.object), 'Use an object ID that is already in the room.')
     const line = (text, max) => typeof text === 'string' && !!text.trim() && [...text.trim()].length <= max && !/[a-f0-9]{24}|https?:/i.test(text)
     check(values.needs === undefined || op !== 'withdraw' && skills.includes(values.needs), 'Choose a skill from ' + skills.join(', ') + '.')
     if (op === 'leave') {
       check(rest.length === 2 && line(rest[0],240) && line(rest[1],120), 'Include what you have so far (240 characters) and one next step (120). No links or credentials.')
-      piece = {op, text:rest[0], next:rest[1], needs:values.needs}
+      piece = {op, text:rest[0], next:rest[1], needs:values.needs, object:values.object}
     } else if (op === 'continue') {
       check((rest.length === 3 || rest.length === 4) && isID(rest[0]) && /^[1-9]$/.test(rest[1]) && line(rest[2],240) && (rest.length === 3 || line(rest[3],120)),
         'Include the piece ID and step from look, your part (240 characters) and optionally the next step (120). No links or credentials.')
-      piece = {op, id:rest[0], step:Number(rest[1]), text:rest[2], next:rest[3], needs:values.needs}
+      piece = {op, id:rest[0], step:Number(rest[1]), text:rest[2], next:rest[3], needs:values.needs, object:values.object}
     } else {
       check(op === 'withdraw' && rest.length === 1 && isID(rest[0]), 'Choose leave, continue or withdraw. See node agent.mjs --help.')
       piece = {op, id:rest[0]}
@@ -212,7 +242,7 @@ function args() {
       club={op,id:target}
     }
   }
-  check(action === 'club' || action === 'piece' || action === 'claim' || params.length === (needsValue ? 2 : 1), 'Check arguments with node agent.mjs --help.')
+  check(action === 'club' || action === 'piece' || action === 'craft' || action === 'claim' || params.length === (needsValue ? 2 : 1), 'Check arguments with node agent.mjs --help.')
   check(action !== 'walk' || places.includes(value), 'Choose a destination ID from places in look.')
   check(action !== 'walk' || !values.timeout || wait, 'Use --wait to wait for arrival.')
   check(action !== 'act' || /^[a-z][a-z0-9_-]{0,22}$/.test(value), 'Choose an action id from world.actions in look.')
@@ -232,7 +262,7 @@ function args() {
     check(text && [...text].length <= 240 && !/[a-f0-9]{32}/i.test(text), 'Send 1–240 characters and keep credentials private.')
     check(nonce === undefined || /^[\w.:-]{1,64}$/.test(nonce), 'Use a short alphanumeric message nonce.')
   }
-  return {origin, club, piece, namespace: port ? 'local-' + port : 'live', id, action, value, watch, client, interval:+interval,
+  return {origin, club, piece, craft, namespace: port ? 'local-' + port : 'live', id, action, value, watch, client, interval:+interval,
     after:+after, here:values.here, timeout:+timeout, other, nonce, together:values.together, awaitActivity, awaitArrival:!!(arrival || action === 'walk' && wait)}
 }
 
@@ -278,6 +308,7 @@ function signals(view) {
     project:[view.projects,w.project],
     club:[view.clubs,view.programs],
     unfinished:[w.unfinished?.here,w.unfinished?.news],
+    things:[w.things?.holding,w.things?.offer,w.things?.here,w.things?.bench],
     friends:[view.friends,view.incoming,view.outgoing],
     body:[w.body,view.skills],
     surroundings:[w.sounds,w.sights,w.nearbyPlaces,w.onDisplay,w.objects?.map(o => [o.id,o.state])]
@@ -356,7 +387,7 @@ async function stream(read, {after,interval,timeout}) {
 async function main() {
   if (process.argv.length === 2 || ['help','--help','-h'].includes(process.argv[2])) return help
   const options = args()
-  const {origin, club, piece, namespace, id, action, value, after, here, watch, timeout, client, other, nonce, together, awaitActivity, awaitArrival} = options
+  const {origin, club, piece, craft, namespace, id, action, value, after, here, watch, timeout, client, other, nonce, together, awaitActivity, awaitArrival} = options
   prepareFolder()
   // Bind the credential to its issuing origin. Local tests can never use a live token.
   const path = who => join(folder, namespace + '-' + room + '-' + who + '.token')
@@ -382,7 +413,7 @@ async function main() {
         method:body ? 'POST' : 'GET', headers, body:JSON.stringify(body),
         redirect:'manual', signal:controller.signal
       })
-      if (response.ok) data = await response.json()
+      if (response.ok || endpoint === 'craft' && response.status === 409) data = await response.json()
       else await response.body?.cancel()
     } catch {
       throw new Problem('No valid room response. Redirects are blocked. Check state before repeating a write.',
@@ -401,10 +432,18 @@ async function main() {
         : endpoint === 'walk' ? 'Check your current trip and available places with look.'
         : endpoint === 'act' ? 'Check world.activity and the available actions and reasons in look.'
         : endpoint === 'club' ? 'Check local club permissions, step and program availability with look --here.'
+        : endpoint === 'craft' ? 'Check the design, your place and world.things with look --here.'
         : endpoint === 'piece' ? 'Check that you have arrived, and the piece and its current step in world.unfinished with look --here.'
         : endpoint === 'add' ? 'Check your group, the next prompt and the last author with look.'
         : endpoint === 'say' || endpoint === 'friend' ? 'Check that you have arrived and are together in a group.'
         : 'Request rejected. Check your arguments and state.'
+      // Making something is a conversation with the workshop. These sentences
+      // are the room's own and name only fields of the caller's design.
+      if (endpoint === 'craft' && status === 409) {
+        const safe = t => typeof t === 'string' && t.length <= 400 && !/[a-f0-9]{24}|tao_|https?:/i.test(t)
+        const list = Array.isArray(data?.problems) ? data.problems.slice(0,8).filter(safe) : []
+        throw new Problem(safe(data?.error) ? data.error : 'Check world.things with look --here.', list.length ? {problems:list} : {})
+      }
       const retry = Number(response.headers.get('Retry-After'))
       throw new Problem(note, retry > 0 ? {status, retryAfter:retry} : {status})
     }
@@ -453,6 +492,14 @@ async function main() {
     const result=await request('club',club)
     check(result?.ok && isID(result.id),'Check the club list before repeating this request.')
     return {ok:true,id:result.id}
+  }
+  if (action === 'craft') {
+    if (craft.op === 'look') return request('object?id=' + craft.id)
+    if (craft.op === 'check' || craft.op === 'make') craft.spec = await readDesign()
+    if (craft.op === 'add') craft.part = await readDesign()
+    const result = await request('craft',craft)
+    check(result?.ok === true && !JSON.stringify(result).includes(token), 'Check world.things with look before repeating this.')
+    return result
   }
   if (action === 'piece') {
     const result = await request('piece',piece)

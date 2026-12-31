@@ -6,58 +6,132 @@ import {moves} from './combat.js'
 const pads=spots.filter(s=>s.kind==='tea').sort((a,b)=>a.x-b.x)
 import {playableRig} from '../../atelier/viewer/people.js'
 import {tools} from '../../atelier/viewer/decor.js'
-import {torsoPose,reach,plant} from '../../atelier/viewer/skeleton.js'
+import {torsoPose,reach,plant,aim,v3,quat,turned,framed} from '../../atelier/viewer/skeleton.js'
+import {portraitInputs} from '../../atelier/viewer/complexion.js'
 import {hand,handSocket,weapon} from '../../atelier/viewer/portraits.js'
 
-const {PI,sin,cos,exp,sqrt,max,min,abs}=Math,tau=2*PI
-const V=(...v)=>new T.Vector3(...v)
-const Q=(x=0,y=0,z=0)=>new T.Quaternion().setFromEuler(new T.Euler(x,y,z,'YXZ'))
+const {PI,sin,cos,exp,sqrt,max,min,abs,floor}=Math,tau=2*PI
+const V=v3,Q=turned
 const smooth=(x,a,b)=>T.MathUtils.smoothstep(x,a,b),mix=T.MathUtils.lerp
 const styles=[
- ['Rust','#8e392c',0,'bun',0x9e6449,0x241b19],
- ['Navy','#344555',1,'curls',0x784831,0x1e181a],
- ['Cream','#e8d8ba',2,'waves',0xe6b28e,0x9c7954],
- ['Sage','#6b8078',4,'crop',0xd99b73,0x2b201e],
- ['Plum','#6e3143',5,'bob',0xbc7e5b,0x331f19],
- ['Sand','#95785b',6,'cap',0x955d43,0x241817],
- ['Pine','#2c544a',8,'tail',0xe1a67c,0x402220],
- ['Denim','#5877a2',11,'short',0xe0ad8b,0x664333]
+ ['Rust','#8e392c',0,'bun',0x9a6850,0x241b19],
+ ['Navy','#344555',1,'curls',0x754a38,0x1e181a],
+ ['Cream','#e8d8ba',2,'waves',0xe5b594,0x9c7954],
+ ['Sage','#6b8078',4,'crop',0xd59f7b,0x2b201e],
+ ['Plum','#6e3143',5,'bob',0xb98468,0x331f19],
+ ['Sand','#95785b',6,'cap',0x90614c,0x241817],
+ ['Pine','#2c544a',8,'tail',0xdfaa85,0x402220],
+ ['Denim','#5877a2',11,'short',0xe0b092,0x664333]
 ]
 // The watch HUD draws its small portraits from the same wardrobe as the rig.
 export const avatarStyles=styles.map(([name,color,,cut,skin,hair])=>({name,color,cut,skin,hair}))
 
+// Nothing here keeps state between frames. A person's habits come from
+// hashed time slots, so a late visitor or a hidden tab sees the same moment.
+const chance=(slot,seed)=>{const x=sin(slot*127.1+seed*311.7)*43758.5453;return x-floor(x)}
+// Hold a value from 0 to 1, then ease to the next one over the last part.
+function hold(t,every,seed,ease=.2){
+ const slot=floor(t/every)
+ return mix(chance(slot,seed),chance(slot+1,seed),smooth(t/every-slot,1-ease,1))
+}
+
+// Ways to stand with nothing in your hands. Each wrist is given from the
+// hips in the chest frame, then fingers, palm, and how far the hand curls.
+// The first of each pair is the right hand.
+const at=(x,y,z,dx,dy,dz,px,py,pz,curl)=>({x,y,z,curl,q:aim(dx,dy,dz,px,py,pz).clone()})
+const both=(x,y,z,dx,dy,dz,px,py,pz,curl)=>[at(-x,y,z,-dx,dy,dz,-px,py,pz,curl),at(x,y,z,dx,dy,dz,px,py,pz,curl)]
+const loose=both(.243,-.052,.085,-.06,-1,.2,-1,-.1,-.42,.34)
+const pocket=both(.203,.012,.044,-.2,-1,.2,-1,0,-.2,.2)
+const clasped=[at(-.066,.038,.186,.86,-.5,.1,.1,-.2,-1,.3),at(.05,.062,.222,-.86,-.5,.06,.1,-.2,-1,.42)]
+const elbow=[at(-.236,-.03,.112,.02,-1,.28,1,-.1,-.4,.36),at(-.062,.152,.196,-1,.1,-.1,-.1,-.3,-1,.62)]
+const thinking=[at(-.052,.462,.196,.12,.95,-.2,.2,-.3,-1,1.02),at(-.036,.168,.2,-1,.06,-.1,-.1,.5,-1,.5)]
+const stances=[loose,clasped,pocket,[pocket[0],loose[1]],elbow,[loose[0],pocket[1]],thinking,clasped]
+// Step on by one to five places, so nobody repeats a stance in a row.
+const stanceAt=(slot,who)=>stances[(slot*3+floor(chance(slot,who+9)*3)+who*5)%stances.length]
+// Seated on a sofa, hands meet in the lap or rest along the thighs.
+const lap=[at(-.056,.075,.235,.8,-.42,.36,.1,-.7,-.7,.34),at(.045,.1,.262,-.8,-.42,.3,.1,-.7,-.7,.42)]
+const mixHand=quat().clone(),mixAt=new T.Vector3()
+// Interpolate one hand between two stances, swinging clear of the body.
+function between(a,b,u,s,point){
+ const swing=a===b?0:sin(PI*u)
+ mixHand.copy(a.q).slerp(b.q,u)
+ return mixAt.copy(point(mix(a.x,b.x,u)+s*.05*swing,mix(a.y,b.y,u),mix(a.z,b.z,u)+.06*swing))
+}
+function curl(m,amount,sway=0){
+ for(let k=0;k<5;k++)for(let j=0;j<3;j++)
+  m.fingers[k][j].rotation.x=k===4?.05+.16*amount:(amount+.035*k+sway*sin(k*1.7))*(j===1?1.15:j?.62:.8)
+}
+
+// Eyes rest on one thing, jump, and rest again. Lids close faster than they
+// open, at uneven intervals, with an occasional second blink.
+function lively(t,seed,face,eyes,calm,down){
+ const slot=floor(t/3.6),when=.5+2.3*chance(slot,seed),x=t-slot*3.6-when
+ const lid=x=>x<0?exp(-x*x/.0021):exp(-x*x/.0098)
+ face[0]=min(1,lid(x)+(chance(slot,seed+5)>.8?.9*lid(x-.34):0))
+ // The resting face is a contented one. At a distance neutral reads as stern.
+ face[2]=min(1,face[2]+.16)
+ const jump=(every,n)=>hold(t,every,seed+n,.035)-.5
+ eyes.x=calm*(3.1*jump(1.9,11)+.5*jump(.63,12))
+ eyes.y=-1.9*down+calm*(1.5*jump(2.3,13)+.35*jump(.71,14))
+}
+
 // Position a hinge in the plane spanned by the target and the knee pole.
 // Use the rig's length and half-angle fold to keep both trouser legs fitted.
+function place(bone,world){
+ bone.p.copy(bone.position).applyQuaternion(bone.parent.q).add(bone.parent.p)
+ bone.q.copy(world)
+ bone.quaternion.copy(bone.parent.q).invert().multiply(world)
+}
 function leg(r,m,ankle,foot,toe,pole){
- const hip=m.leg.position.clone().applyQuaternion(r.hips.q).add(r.hips.p)
- const axis=ankle.clone().sub(hip),a=r.thigh,b=r.tibia,d=T.MathUtils.clamp(axis.length(),abs(a-b)+.001,a+b-.00032)
+ const hip=V().copy(m.leg.position).applyQuaternion(r.hips.q).add(r.hips.p)
+ const axis=V().copy(ankle).sub(hip),a=r.thigh,b=r.tibia,d=T.MathUtils.clamp(axis.length(),abs(a-b)+.001,a+b-.00032)
  axis.normalize()
  pole.addScaledVector(axis,-pole.dot(axis)).normalize()
  const dist=(a*a-b*b+d*d)/(2*d)
- const knee=hip.clone().addScaledVector(axis,dist).addScaledVector(pole,sqrt(max(0,a*a-dist**2)))
+ const knee=V().copy(hip).addScaledVector(axis,dist).addScaledVector(pole,sqrt(max(0,a*a-dist**2)))
  const X=V().crossVectors(pole,axis).normalize()
- const orientation=Y=>new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(X,Y,V().crossVectors(X,Y)))
- const q=orientation(hip.clone().sub(knee).normalize()),p=orientation(knee.sub(hip).addScaledVector(axis,-d).normalize())
- const place=(bone,world)=>{
-  bone.p.copy(bone.position).applyQuaternion(bone.parent.q).add(bone.parent.p)
-  bone.q.copy(world)
-  bone.quaternion.copy(bone.parent.q).invert().multiply(world)
- }
- place(m.leg,q);place(m.shin,p);place(m.knee,q.clone().slerp(p,.5))
+ const Y=V().copy(hip).sub(knee).normalize()
+ const q=framed(X,Y,V().crossVectors(X,Y))
+ Y.copy(knee).sub(hip).addScaledVector(axis,-d).normalize()
+ const p=framed(X,Y,V().crossVectors(X,Y))
+ place(m.leg,q);place(m.shin,p);place(m.knee,quat().copy(q).slerp(p,.5))
  place(m.foot,foot);place(m.toe,toe)
 }
 
-function sit(r,t,lotus,breath){
+function sit(r,t,lotus,breath,station,seed,calm){
  const h=lotus?.126:.564
- torsoPose(r,V(.008*sin(t*.91),h,0),Q(-.034),lotus?.043-.021*breath:.082+.016*breath,.028*sin(t*.82),.006*breath,lotus?.163:.044,lotus?0:.147*cos(t*.79),.016*breath,breath)
- for(const m of r.limbs){
-  const s=m.s
+ // Sink back, lean in, and settle again. A meeting table holds the lean.
+ const board=station==='board',lounge=!lotus&&!board
+ const lean=lounge?calm*(hold(t,11.3,seed+21,.16)-.42):0
+ const tilt=lotus?0:calm*.03*(hold(t,8.7,seed+22,.2)-.5)
+ const look=lotus?0:calm*.44*(hold(t,4.9,seed+23,.1)-.5)
+ const point=torsoPose(r,V(.008*sin(t*.91),h,0),Q(-.034),
+  lotus?.043-.021*breath:(board?.17:.075+.27*lean)+.016*breath,.028*sin(t*.82)+.25*look,.006*breath+tilt,
+  lotus?.163:.03-.2*lean,look,-tilt,breath)
+ const together=lounge?smooth(hold(t,13.7,seed+24,.09),.46,.54):0
+ for(let i=0;i<2;i++){
+  const m=r.limbs[i],s=m.s
   if(lotus){
    const foot=Q(0,-s*(s<0?1.73:2.09),-s*.26)
    leg(r,m,V(-s*.018,.095,s<0?.49:.284),foot,foot,V(s,-.035,.074))
   }else plant(r,m,.15*s,.355+.043*s,.133*s,0)
-  const hand=m.shin.p.clone().lerp(m.leg.p,lotus?.25:.33).add(V(.003*s,.093,0))
-  reach(r,m,hand,[.17,-s*.25,s*.112],V(.423*s,-1,-.425),false,false,.39*breath)
+  if(board){
+   // Forearms along the edge of the table, one hand over the other.
+   const wrist=V(s<0?-.062:.068,.779+.004*breath+(s>0?.018:0),s<0?.34:.366)
+   curl(m,.22)
+   reach(r,m,wrist,aim(-s*.93,-.05,.36,0,-1,-.1),V(.5*s,-1,-.3),true,true,.2*breath)
+   continue
+  }
+  const hand=V().copy(m.shin.p).lerp(m.leg.p,lotus?.25:.33-.1*lean)
+  hand.x+=.003*s;hand.y+=.093
+  if(together>0){
+   const both=lap[i],folded=point(both.x,both.y-.02,both.z)
+   // Keep the clasp above the thighs while the back leans in or out.
+   folded.y=max(folded.y,h+.112)
+   curl(m,mix(.16,both.curl,together))
+   const rest=turned(.17,-s*.25,s*.112,'XYZ').slerp(both.q,together)
+   reach(r,m,hand.lerp(folded,together),rest,V(.423*s,-1,-.425),false,false,.39*breath)
+  }else reach(r,m,hand,turned(.17,-s*.25,s*.112,'XYZ'),V(.423*s,-1,-.425),false,false,.39*breath)
  }
 }
 
@@ -145,7 +219,7 @@ function equipment(root,body,r,skin){
  count+=shoe.length
  idx.set(ends,count)
  const socks=shoesOff(root,body,r,shoe)
- const aim=V(),grip=blade.position,side=V(),mat=new T.Matrix4()
+ const edge=new T.Vector3(),grip=blade.position,side=new T.Vector3(),mat=new T.Matrix4()
  function visible(on,meditating,gripped=false){
   set.visible=on
   socks.show(meditating)
@@ -155,7 +229,7 @@ function equipment(root,body,r,skin){
  function guard(breath,{hit,wind,parry, thrust, counter, burst, arc, rising}){
   const pitch=.55-.615*hit+.74*wind+.593*parry+.009*breath+.155*thrust+.194*counter-.316*(burst-hit*burst)+.112*rising
   const yaw=.069-.042*hit-.64*wind-.475*parry+arc
-  aim.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
+  edge.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
   blade.quaternion.copy(Q(-pitch,yaw,1.28-.396*parry+.31*hit-.63*counter+.55*arc-.36*thrust))
   const offX=-.062-.107*wind+.035*hit+.174*parry+.191*arc
   const offY=-.157+.129*hit+.22*wind+.176*parry+.009*breath-.084*counter+.059*thrust+.037*rising
@@ -166,11 +240,11 @@ function equipment(root,body,r,skin){
   for(let pass=0;pass<3;pass++){
    let retry=false
    for(const [i,m] of r.limbs.entries()){
-    const s=m.s,{palm,socket}=grips[i],center=palm.position.copy(grip).addScaledVector(aim,-s*.056)
+    const s=m.s,{palm,socket}=grips[i],center=palm.position.copy(grip).addScaledVector(edge,-s*.056)
     const normal=V(-s*.65,.54,.25)
-    normal.addScaledVector(aim,-normal.dot(aim)).normalize()
-    side.crossVectors(normal,aim)
-    palm.quaternion.setFromRotationMatrix(mat.makeBasis(side,normal,aim))
+    normal.addScaledVector(edge,-normal.dot(edge)).normalize()
+    side.crossVectors(normal,edge)
+    palm.quaternion.setFromRotationMatrix(mat.makeBasis(side,normal,edge))
     const wrist=socket.clone().applyQuaternion(palm.quaternion).add(center)
     reach(r,m,wrist,[.22,-s*.52,s*1.18],V(.84*s,-.91,-.19),false,false,.12*breath+parry)
     const diff=m.hand.p.clone().sub(wrist)
@@ -240,7 +314,7 @@ function pinFoot(lock,p,yaw,swing,root,weight){
  return yaw+lock.turn*k
 }
 
-function footstep(s,phase,freq,v,walk,run,combat,lock,root,pin){
+function footstep(foot,s,phase,freq,v,walk,run,combat,lock,root,pin){
  const cycle=(phase+(s>0?.5:0))%1,duty=min(.545,(.643-.044*run)*freq/max(.01,v))
  const swing=max(0,(cycle-duty)/(1-duty)),stand=min(1,cycle/duty)
  const span=v*duty/freq
@@ -254,7 +328,7 @@ function footstep(s,phase,freq,v,walk,run,combat,lock,root,pin){
  const pitch=walk*((.394+.62*run)*rise-(.166-.104*run)*land)
  const thrust=combat?.thrust||0
  let yaw=s*(.13-.081*walk+(combat?.156:0))
- const p=V(s*((combat?.177:.119)-walk*.036),.089+(.048+.133*run)*arch*walk,offset-s*(1-walk)*(combat?.248:.035))
+ const p=foot.p.set(s*((combat?.177:.119)-walk*.036),.089+(.048+.133*run)*arch*walk,offset-s*(1-walk)*(combat?.248:.035))
  p.z-=.044*run+.141*run*sin(PI*swing)**2
  p.y+=.042*run*smooth(swing,.532,.84)*(1-smooth(swing,.84,1))
  if(thrust&&s<0){
@@ -262,10 +336,11 @@ function footstep(s,phase,freq,v,walk,run,combat,lock,root,pin){
   yaw*=1-.7*thrust
  }
  yaw=pinFoot(lock,p,yaw,swing,root,pin)
- const roll=Q(pitch,yaw),flat=Q(0,yaw)
- const pivot=V(0,-.089,pitch>0?.137:-.058)
- p.add(pivot.clone().applyQuaternion(flat)).sub(pivot.applyQuaternion(roll))
- return {p,roll,toe:Q(pitch*(pitch<0?1:smooth(swing,0,.26)),yaw)}
+ foot.roll.copy(Q(pitch,yaw))
+ const ball=pitch>0?.137:-.058
+ p.add(V(0,-.089,ball).applyQuaternion(Q(0,yaw))).sub(V(0,-.089,ball).applyQuaternion(foot.roll))
+ foot.toe.copy(Q(pitch*(pitch<0?1:smooth(swing,0,.26)),yaw))
+ return foot
 }
 
 // Pivot the enamel can about its handle. The water follows short ballistic
@@ -280,7 +355,7 @@ function watering(root){
  kit.cord([[-.071,0,-.084],[-.088,0,-.026],[-.074,0,-.003],[-.046,0,0],[.046,0,0],[.074,0,-.003],[.088,0,-.026],[.071,0,-.084]],.006,green,'metal',32)
  kit.cylinder([0,0,0],.011,.117,0xaa6f3f,'satin',16,[0,PI/2,0])
  kit.cord([[0,-.066,-.174],[0,-.104,-.158],[0,-.215,-.076],[0,-.279,-.046]],.013,green,'metal',19)
- const rose=V(0,-.041,.292),tilt=.288
+ const rose=new T.Vector3(0,-.041,.292),tilt=.288
  kit.cylinder([0,-.281,-.045],.018,.026,brass,'metal',20,[PI/2-tilt,0,0])
  kit.cylinder([0,-.292,-.041],.024,.014,brass,'metal',24,[PI/2-tilt,0,0])
  kit.flush()
@@ -288,7 +363,7 @@ function watering(root){
   color:0x9bdaff,emissive:0x184c70,roughness:.18,transparent:true,opacity:.73,depthWrite:false
  }),94)
  rain.name='Falling droplets';rain.frustumCulled=false;group.add(rain)
- const drop=new T.Object3D(),y=V(0,1,0),velocity=V()
+ const drop=new T.Object3D(),y=new T.Vector3(0,1,0),velocity=new T.Vector3()
  function pour(m,t,age){
   const flow=smooth(age,.18,.57)
   const q=m.hand.q.clone().multiply(Q(PI/2))
@@ -332,6 +407,17 @@ export function avatar(style=0){
  let phase=.262,last=null,velocity=0,travel=false
  const previous=new T.Vector3()
  const locks=r.limbs.map(()=>({set:false,dx:0,dz:0,turn:0}))
+ const feet=r.limbs.map(()=>({p:new T.Vector3(),roll:new T.Quaternion(),toe:new T.Quaternion()}))
+ const morph=face.morphTargetInfluences,eyes=portraitInputs(face.material).gaze
+ // The scene can turn the eyes and quiet the body without a wider API.
+ r.eyes=eyes;r.calm=false;r.keys=null
+ // Also called for a guest on a tea cushion who is not meditating.
+ r.wake=(t,down=0)=>{
+  portrait.perform(t)
+  lively(t+index*1.37,habit,morph,eyes,r.calm?.25:1,down)
+ }
+ const bench={y:.7575,z:.49},own={y:.7545,z:.474},table={y:.7735,z:.392}
+ const habit=index*3.7+1.3
  function pose(t,speed=0,action='idle',age=0,station=''){
   const dt=last===null?0:T.MathUtils.clamp(t-last,0,.124)
   const delta=previous.distanceTo(root.position)
@@ -361,11 +447,14 @@ export function avatar(style=0){
   const water=action==='water'?smooth(age,0,.38):0
   sword.visible(!!armed,action==='meditate')
   watercan.group.visible=action==='water'
-  portrait.perform(t)
-  if(action==='meditate')face.morphTargetInfluences[0]=1
-  for(const m of r.limbs)for(const [k,f] of m.fingers.entries())for(const [j,b] of f.entries()){
-   b.rotation.x=(k===4?.04:wave&&m.s<0?.021:.161+.043*k+.37*run)*(j===1?1.22:.77)
-   if(action==='water'&&m.s<0)b.rotation.x=k===4?.27:[.724,1.21,.68][j]
+  const calm=r.calm?.25:1
+  r.wake(t,action==='work'||action==='read'||action==='print'||action==='paint'?1:0)
+  if(action==='meditate')morph[0]=1
+  r.keys=action==='work'?station==='bench'?bench:station==='own'?own:table:null
+  for(let i=0;i<2;i++)for(let k=0;k<5;k++)for(let j=0;j<3;j++){
+   const b=r.limbs[i].fingers[k][j],right=i===0
+   b.rotation.x=(k===4?.04:wave&&right?.021:.161+.043*k+.37*run)*(j===1?1.22:.77)
+   if(action==='water'&&right)b.rotation.x=k===4?.27:j===0?.724:j===1?1.21:.68
   }
   if(items.pose(action,t,age,station))return
   if(action==='dance'||action==='play'||action==='print'){
@@ -373,40 +462,58 @@ export function avatar(style=0){
    return
   }
   if(action==='sit'||action==='meditate'){
-   sit(r,time,action==='meditate',breath)
+   sit(r,time,action==='meditate',breath,station,habit,calm)
    return
   }
   const stride=tau*phase,forward=cos(stride-.16),sway=sin(stride)
-  const side=.022*(1-walk)*sin(time*.993)-walk*.032*sway
+  // Weight rests on one leg for a while, then the other. The hip rises over
+  // the standing leg, the shoulders answer it, and the free knee softens.
+  const still=armed?0:(1-walk)*(1-bow)
+  const stance=calm*Math.tanh(4.2*(hold(time,8.3,habit,.17)-.5))*still
+  const side=.036*stance+.007*still*sin(time*.993)-walk*.032*sway
   const hipZ=.086*hit-.069*bow-.027*parry+.151*thrust+.024*counter
-  const pelvis=Q(.011*breath,.111*walk*forward+(armed?.182:0),.04*sway*walk)
-  const feet=r.limbs.map((m,i)=>footstep(m.s,phase,freq,v,walk,run,armed,locks[i],root,pin))
+  const pelvis=Q(.011*breath,.111*walk*forward+(armed?.182:0)-.05*stance,.04*sway*walk+.05*stance)
+  for(let i=0;i<2;i++)footstep(feet[i],r.limbs[i].s,phase,freq,v,walk,run,armed,locks[i],root,pin)
   const compression=mix(.017*cos(2*stride-.076),.026*cos(2*stride-1.73),run)
-  let hipY=.928*r.h-(.022+.009*run+compression)*walk-(armed?.092:0)-.05*hit-.063*thrust+.014*counter
-  for(const [i,m] of r.limbs.entries()){
-   const o=m.leg.position.clone().applyQuaternion(pelvis)
+  let hipY=(.928+.034*still)*r.h-(.022+.009*run+compression)*walk-(armed?.092:0)-.05*hit-.063*thrust+.014*counter
+  for(let i=0;i<2;i++){
+   const o=V().copy(r.limbs[i].leg.position).applyQuaternion(pelvis)
    const goal=feet[i].p,dx=o.x+side-goal.x,dz=o.z+hipZ-goal.z
    const limit=goal.y-o.y+sqrt(max(0,(r.thigh+r.tibia-.002)**2-dx*dx-dz*dz))
-   hipY=min(hipY,limit)-max(0,.057-abs(hipY-limit))**2/.228
+   // Walking keeps a spring in the knee. Standing lets the leg straighten.
+   const soft=mix(.057,.014,still)
+   hipY=min(hipY,limit)-max(0,soft-abs(hipY-limit))**2/(4*soft)
   }
   const lean=.027+.059*walk+.125*run+.087*hit+.073*thrust+.66*bow+.204*water+.009*breath
-  const twist=armed?.245+.21*hit-.403*wind+.36*arc-.106*counter:.034*sin(.889*time)-(.118+.069*run)*forward*walk-.123*wave
-  const point=torsoPose(r,V(side,hipY,hipZ),pelvis,lean,twist,-side-.038*bow,-lean*.74+.163*bow+.224*water,(armed?-twist: .115*cos(time*.783)*(1-walk)),-side*.84,breath)
-  for(const [i,m] of r.limbs.entries()){
-   const s=m.s,{p,roll,toe}=feet[i]
+  // The head settles on something, then finds something else to look at.
+  const look=calm*still*(.72*(hold(time,4.7,habit+1,.09)-.5)+.05*cos(time*.783))
+  const nod=calm*still*.2*(hold(time,6.1,habit+2,.12)-.4)
+  const twist=armed?.245+.21*hit-.403*wind+.36*arc-.106*counter:.022*sin(.889*time)*still+.2*look-(.118+.069*run)*forward*walk-.123*wave
+  const point=torsoPose(r,V(side,hipY,hipZ),pelvis,lean,twist,-side-.038*bow,-lean*.74+.163*bow+.224*water+nod,armed?-twist:look,-side*.84-.05*look,breath)
+  // Change how the hands rest every quarter of a minute or so, moving over
+  // a second and a half. Everyone favours different ways of standing.
+  const every=14.6+index%3*2.2,slot=floor(time/every)
+  const rest=r.calm?loose:stanceAt(slot,index),next=r.calm?loose:stanceAt(slot+1,index)
+  const change=smooth(time/every-slot,1-1.6/every,1)
+  for(let i=0;i<2;i++){
+   const m=r.limbs[i],s=m.s,{p,roll,toe}=feet[i]
    leg(r,m,p,roll,toe,V(.19*s,0,1))
    if(armed)continue
    const swing=walk*s*forward
    const wrist=point(s*(.241+.024*run),-.082+.052*swing*swing+(.229+.098*swing)*run,.066+(.25-.04*run)*swing+.166*run)
-   const rot=[1.29-.89*run-.46*swing,-(.088+.24*run)*s,-s*1.32]
+   const rot=turned(1.29-.89*run-.46*swing,-(.088+.24*run)*s,-s*1.32,'XYZ')
+   if(still>0){
+    const a=rest[i],b=next[i]
+    wrist.lerp(between(a,b,change,s,point),still)
+    rot.slerp(mixHand,still)
+    if(!wave&&action!=='water'||s>0)curl(m,mix(.2+.3*run,mix(a.curl,b.curl,change),still),calm*.02*sin(.9*time+s))
+   }
    if(s<0&&wave){
     wrist.lerp(point(-.428+.074*sin(age*12.6),.722+.034*cos(age*6.3),.156),wave)
-    rot[0]=mix(rot[0],-1.48,wave)
-    rot[1]=mix(rot[1],.094,wave);rot[2]=mix(rot[2],.422*cos(age*12.6),wave)
+    rot.slerp(turned(-1.48,.094,.422*cos(age*12.6),'XYZ'),wave)
    }else if(s<0&&action==='water'){
     wrist.copy(point(-.168,.169+.041*sin(t*2.5),.381+.029*water))
-    rot[0]=.13+.66*water+.056*sin(t*2.54)
-    rot[1]=.235+.076*sin(t*1.4);rot[2]=.028*cos(t*1.2)
+    rot.copy(turned(.13+.66*water+.056*sin(t*2.54),.235+.076*sin(t*1.4),.028*cos(t*1.2),'XYZ'))
    }
    reach(r,m,wrist,rot,V(.46*s,-.75,-.66),false,s<0&&(action==='water'||wave>.94),.24*breath+wave*(s<0?.62:0))
    if(s<0&&action==='water')watercan.pour(m,t,age)
