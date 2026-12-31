@@ -179,6 +179,36 @@ try{
  assert.deepEqual(await history(dates),expired)
  console.log('Passed actual SQLite batching, rollback, time pagination, privacy, reconnect, cache, retention and daily counts.')
 
+ // The alarm wakes 20 seconds after a lamp was finished, across SF midnight.
+ // Simulate the two producers at the point where read() settles their work.
+ now=Date.parse('2027-02-04T08:00:05Z')
+ const maker=await join('Rowan'),at=now-20000
+ const lamp={kind:'made',who:maker.id,place:'studio',ref:'glow',at}
+ const piece={kind:'finished',who:maker.id,place:'table',ref:'draft',at:at+1000}
+ const invalid=[null,'bad',NaN,at+.5,Number.MIN_SAFE_INTEGER,-1,0,Math.floor(at/1000),now+1]
+ const totals=()=>db.prepare('SELECT sum(n) n FROM world_days').get().n
+ const prior=totals()
+ const delayed=new class extends SocialRoom{
+  read(t){
+   const turn=super.read(t)
+   turn.pieces=[{id:'draft',kind:'story'}]
+   turn.events=[lamp,piece,{...piece,kind:'continued',at:at-1000},
+    ...invalid.flatMap(at=>[{...lamp,at},{...piece,at}])]
+   return turn
+  }
+ }({storage,waitUntil(){}},{})
+ await delayed.alarm()
+ room=restart()
+ const yesterday=await history('?from=2027-02-03&to=2027-02-03')
+ assert.deepEqual(yesterday.events.map(e=>[e.kind,e.at]),[
+  ['project-finished',at+1000],['made',at],['continued',at-1000]])
+ assert.equal(yesterday.events[1].text,'Rowan made a lamp on Wednesday night.')
+ assert.deepEqual(yesterday.summary.counts,{'project-finished':1,made:1,continued:1})
+ assert.deepEqual((await history('?from=2027-02-04&to=2027-02-04')).summary.counts,{arrived:1})
+ assert.equal(totals(),prior+3,'An invalid timestamp changed a daily count')
+ assert.equal(rows.get('clock').historyDue,Date.parse('2027-03-10T08:00Z'))
+ console.log('Passed delayed craft and piece events across SF midnight, timestamp validation and earlier expiry.')
+
  // A whole month across the spring clock change. There are two types
  // per day, so even with 31,000 details the summary needs only 62 daily
  // rows plus two selected moments. Identical reads should not touch SQL.
