@@ -33,7 +33,13 @@ const views={
  press:[[17.2,1.75,-13.9],[21.1,.95,-17.1],56],
  agents:[[21.05,1.5,-14.75],[19.6,1.2,-16.7],46],
  hands:[[23.4,1.5,-4.6],[23.3,.95,-2.9],50],
- face:[[21,1.62,-16],[19.9,1.5,-16.2],30]
+ face:[[21,1.62,-16],[19.9,1.5,-16.2],30],
+ // Close views of the smaller corners.
+ piano:[[15.6,1.6,-6.1],[13.2,1.15,-3.4],58],
+ easel:[[10.6,1.6,-6.4],[8.7,1.25,-3.8],54],
+ conference:[[4.1,1.6,-2.75],[1.6,1.05,-.9],62],
+ bench:[[19.4,1.6,-15.2],[21.4,.95,-17.3],52],
+ lounge:[[44.2,1.35,-15.7],[46.4,.35,-18.2],54]
 }
 // Close views of handmade things. ?crafted fills the room with the starters.
 const crafted=new URLSearchParams(location.search).has('crafted')
@@ -127,6 +133,9 @@ window.bench={
  },
  loaded,views:Object.keys(views),
  async ready(){await warm(20);await settle(2500);await warm(30);return true},
+ world:()=>sceneRoot,THREE:T,anchors,benches,
+ // Put the cast to work, to see hands and props beside the furniture.
+ busy(rows){for(const [i,[place,slot,id]] of rows.entries())Object.assign(people[i],{place,slot,activity:{id,start:Date.now()-4000,end:Date.now()+6e4}});sync()},
  async view(name){override=views[name]||name;await warm(12);frame();return stats([frame()])},
  // One cold plate per view: what a cut or the first frame of a move costs.
  async still(){

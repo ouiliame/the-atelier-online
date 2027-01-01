@@ -8,6 +8,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {loadRoom,refineRoom} from '../../atelier/viewer/web-loader.js'
 import {fixtures} from '../../atelier/viewer/fixtures.js'
+import {dressing} from './dressing.js'
 import {drapery} from '../../atelier/viewer/drapery.js'
 import {skies,solarSettings,defaultDate,presetTime} from '../../atelier/viewer/solar.js'
 import {conditions} from '../../atelier/viewer/weather.js'
@@ -83,6 +84,7 @@ export async function openRoom(canvas,progress){
  scene.add(model);model.updateMatrixWorld(true)
  botany(model);decor(model);rooms(model);projection(model);transom(model);fixtures(model)
  openConference(model)
+ dressing(model)
  const blinds=rollerShades(model)
  const water=drapery(model)
  model.children.find(o=>/^06/.test(o.name))?.add(sound.root)
