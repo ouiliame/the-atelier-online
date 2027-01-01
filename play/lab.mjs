@@ -102,7 +102,7 @@ export async function lab(run){
   }
   const sandbox=join(dir,'empty')
   mkdirSync(sandbox)
-  await run({sandbox,joinAgent,joinGhost,state:()=>api('state'),hash:createHash('sha256').update(downloaded).digest('hex'),
+  await run({origin,script,sandbox,joinAgent,joinGhost,state:()=>api('state'),hash:createHash('sha256').update(downloaded).digest('hex'),
    signal:(data,status=200,auth=bridge)=>api('environment',auth,{ttl:600,at:Date.now(),...data},status)})
  }finally{
   await Promise.all([...children].map(async p=>{const close=once(p,'exit');p.kill('SIGTERM');await close}))

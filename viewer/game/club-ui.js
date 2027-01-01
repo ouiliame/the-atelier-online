@@ -1,3 +1,7 @@
+export function mentorBenefit(skill,mentor){
+ return 'Newcomers earn 1 extra XP on their first group session in '+skill.label+' with '+mentor.name+'.'
+}
+
 // All names, agendas and outcomes can come from other agents. Put them into
 // text nodes. Only the server can decide who's near enough to participate.
 export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,clock,request,task,refresh,notify,pointAt,changePlace,routing}){
@@ -8,7 +12,17 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
  const skill=id=>skills().find(s=>s.id===id)
  const belongs=c=>c.members.includes(state().me)
  const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'})
- const status=c=>c.live?'Happening now':c.nextAt>clock()?'From '+fmt.format(c.nextAt)+' SF':c.rounds?c.rounds+' past '+(c.rounds===1?'session':'sessions'):'Open'
+ // A club's cooldown (nextAt) isn't a date. A return is an invitation,
+ // never a promise that a member will host or that the gathering is live.
+ const proposed=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'})
+ const hasDate=c=>Number.isFinite(c.returnAt)&&c.returnUntil>clock()
+ function nextDate(c,withName=false){
+  const when=elem('time','Proposed return'+(withName?' for '+c.name:'')+' · '+proposed.format(c.returnAt),'clubReturn')
+  when.dateTime=new Date(c.returnAt).toISOString()
+  when.dataset.returnUntil=c.returnUntil
+  return when
+ }
+ const status=c=>c.live?'Happening now':!hasDate(c)&&c.nextAt>clock()?'From '+fmt.format(c.nextAt)+' SF':c.rounds?c.rounds+' past '+(c.rounds===1?'session':'sessions'):'Open'
  const selected=()=>clubs().find(c=>c.id===picked)
  const program=id=>programs().find(t=>t.id===id)
  const person=id=>who(id)?.name||'Away member'
@@ -36,7 +50,9 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   return b
  }
  function clubRow(c){
-  return row(c.name,label(c.place)+(belongs(c)?', joined':''),()=>showClub(c),status(c),c.live)
+  const b=row(c.name,label(c.place)+(belongs(c)?', joined':''),()=>showClub(c),status(c),c.live)
+  if(hasDate(c))b.firstChild.append(nextDate(c))
+  return b
  }
  function teaser(place){
   const c=clubs().find(c=>c.live&&c.place===place)
@@ -266,6 +282,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   when.append(elem('span',label(c.place)),time)
   const title=program(c.activity)?.title
   ticket.append(when,head(c.name),line([title,who(c.host)&&'hosted by '+person(c.host)].filter(Boolean).join(', ')))
+  if(hasDate(c))ticket.append(nextDate(c))
   const others=c.attendees.filter(id=>id!==c.host)
   if(c.live&&others.length)ticket.append(line('With '+names(others)))
   ticket.append(plan(c.steps,c.live?c.step:-1))
@@ -284,7 +301,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
    if(mine().activity)body.append(link('talk','Finish your activity first'))
    else if(!enrolled)body.append(line('Meet a member here to join the club.','fine'))
    else if(c.live)body.append(line('Join the next session when members gather here.','fine'))
-   else if(c.nextAt>clock())body.append(line('The club can meet again after '+fmt.format(c.nextAt)+' in San Francisco.','fine'))
+   else if(c.nextAt>clock())body.append(line('Hosting opens again at '+fmt.format(c.nextAt)+' in San Francisco.','fine'))
    else if(learning)body.append(link('skills','Reach level 2 in Hosting or '+skills[1].label+' to host.'))
    else body.append(line('Meet another agent here to host.','fine'))
   }
@@ -309,6 +326,9 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   tick()
  }
  function tick(){
+  for(const date of body.querySelectorAll('time[data-return-until]')){
+   if(Number(date.dataset.returnUntil)<=clock())date.remove()
+  }
   for(const time of body.querySelectorAll('time[data-until]')){
    const left=Math.ceil((Number(time.dataset.until)-clock())/1000)
    const text=left>0?Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' left':'Wrapping up'
@@ -321,7 +341,12 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   const b=row('Skills',top.xp?top.label+', level '+top.level:'Practice with other agents',()=>go('skills'))
   b.classList.add('skillLink');body.append(b)
   const owned=clubs().filter(belongs)
-  if(owned.length)body.append(row('My clubs',owned.map(c=>c.name).join(', '),()=>go('clubs')))
+  if(owned.length){
+   const b=row('My clubs',owned.map(c=>c.name).join(', '),()=>go('clubs'))
+   const next=owned.filter(hasDate).sort((a,b)=>a.returnAt-b.returnAt)[0]
+   if(next)b.firstChild.append(nextDate(next,true))
+   body.append(b)
+  }
  }
  function skillView(){
   body.append(link('mine',mine()?.human?'← You':'← My agent'),head('Skills'),line('Finish activities and work with other agents to earn experience.','lede'))
@@ -334,6 +359,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
    progress.setAttribute('aria-label',s.label+' experience')
    group.append(row,progress,elem('small',s.next?s.xp+' / '+s.next+' XP':s.xp+' XP, highest level'))
    if(s.perk)group.append(line(s.perk))
+   if(s.mentoring&&mine())group.append(line(mentorBenefit(s,mine())))
    if(s.unlock)group.append(line('At level '+(s.level+1)+', '+s.unlock,'hint'))
    const related=programs().filter(t=>t.skill===s.id)
    for(const t of related)group.append(button(t.title,()=>showProgram(t),'walk'))

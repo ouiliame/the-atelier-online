@@ -1,3 +1,4 @@
+import {shadowFrame} from './shadow-play.js'
 import * as T from 'three'
 import {surfaces} from './surfaces.js'
 import {conference} from './floor.js'
@@ -258,7 +259,43 @@ export function projectArt(room,world){
  room.guests.add(base)
  const board=planningBoard(base),events=eventProps(base)
  const screen=graphic(1024,576),book=graphic(512,702)
- const projector=room.model.getObjectByName('Projection · Fluorescence')?.material
+ const panel=room.model.getObjectByName('Projection · Fluorescence'),projector=panel?.material
+ // Paint only while projected. A separate dynamic mesh leaves the cached
+ // architecture intact during the show and reveals the current slide after it.
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+ let start=0,film,frame=-1
+ function project(now){
+  if(!panel)return
+  const age=now-start,show=start&&age>=0&&age<60000
+  if(!show){
+   if(film)film.mesh.visible=false
+   return
+  }
+  if(!film){
+   const shot=graphic(768,432)
+   shot.texture.generateMipmaps=false
+   shot.texture.minFilter=T.LinearFilter
+   const mesh=new T.Mesh(panel.geometry.clone(),new T.MeshBasicMaterial({map:shot.texture}))
+   panel.updateWorldMatrix(true,false)
+   base.updateWorldMatrix(true,false)
+   mesh.applyMatrix4(new T.Matrix4().copy(base.matrixWorld).invert().multiply(panel.matrixWorld))
+   mesh.translateZ(.004);base.add(mesh)
+   film={...shot,mesh}
+  }
+  film.mesh.visible=true
+  const next=reduce.matches?80:Math.floor(age*.015)
+  if(next===frame)return
+  frame=next
+  // The same miniature theatre plays on the same clock for late arrivals.
+  const f=reduce.matches?.64:(next%180)/179
+  const crossing=Math.max(0,Math.min(1,(f-.12)/.76))
+  shadowFrame(film.ctx,crossing*crossing*(3-2*crossing),false,true)
+  if(!reduce.matches){
+   film.ctx.fillStyle='rgba(39,10,22,'+Math.max(0,1-10*Math.min(f,1-f))+')'
+   film.ctx.fillRect(0,0,768,432)
+  }
+  film.texture.needsUpdate=true
+ }
  const original=projector?.emissiveMap
  const vapour=steam();base.add(vapour)
  const volume=new T.Group()
@@ -281,12 +318,13 @@ export function projectArt(room,world){
  let tram
  let printAt=0,visibleShow='',selection='',previous=''
  vapour.visible=volume.visible=tea.visible=false
- function sync(projects=[],profiles=[],clubs=[],now=Date.now()){
+ function sync(projects=[],profiles=[],clubs=[],now=Date.now(),theatre){
   board.sync(projects,profiles,clubs.find(c=>c.live&&c.place==='conference'&&c.endsAt>now))
   events.sync(clubs,now)
   const completed=new Map()
   for(const p of projects)if(p.completedAt&&p.parts?.length&&p.completedAt>(completed.get(p.place)?.completedAt||0))completed.set(p.place,p)
   const version=JSON.stringify([...completed].map(([k,p])=>[k,p.completedAt,p.gid]))
+  start=theatre?.performedAt||0
   if(version===previous)return
   previous=version
   const story=completed.get('table'),design=completed.get('studio'),salon=completed.get('salon'),print=completed.get('press')
@@ -329,6 +367,7 @@ export function projectArt(room,world){
   }
  }
  function update(now,t){
+  project(now)
   events.update(now)
   if(vapour.visible){
    vapour.material.uniforms.time.value=t
@@ -347,6 +386,7 @@ export function projectArt(room,world){
   tram?.dispose()
   base.removeFromParent()
   base.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
+  film?.texture.dispose()
   book.texture.dispose();screen.texture.dispose();board.dispose()
  }
  return {sync,update,dispose}

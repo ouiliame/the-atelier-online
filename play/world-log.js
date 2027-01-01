@@ -92,7 +92,7 @@ export function schema(sql){
 
 // Bound SQL variables per statement even if dozens of residents finish
 // together. A room turn commits facts, counters and game state atomically.
-function bulk(sql,statement,rows,width,suffix='',accept){
+export function bulk(sql,statement,rows,width,suffix='',accept){
  const chunk=Math.floor(90/width)
  const tuple='('+Array(width).fill('?').join(',')+')'
  for(let i=0;i<rows.length;i+=chunk){

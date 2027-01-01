@@ -166,6 +166,9 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
     .filter(t=>t.d<3.25&&seatPlace(t.key)===place&&seatTarget(t.key)).sort((a,b)=>a.d-b.d)[0]
    if(close)sit(close.key,'Sit · '+chairName(close.key))
   }
+  if(place==='salon'&&!q&&!chair&&!o&&!prop&&(!hit?.station||hit.station==='projector'||hit.station==='books')){
+   add('Paper theatre',()=>window.dispatchEvent(new CustomEvent('atelier-rehearsal')),null,'theatre')
+  }
   // A click on a fixture offers its verbs even from across the room.
   // The signed-in observation is checked again after the walk finishes.
   const descriptors=s.places?.find(v=>v.id===place)?.actions||[]

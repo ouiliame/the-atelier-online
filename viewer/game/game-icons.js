@@ -1,5 +1,6 @@
 // Thin line pictograms stay legible against brass or dark glass.
 const paths={
+ theatre:'M3 4h18v16H3zM12 4Q10 11 3 12q4 2 4 8m5-16q2 7 9 8-4 2-4 8M3 18h18',
  sit:'M5 4h3a2 2 0 0 1 2 2v6H5zM5 12h14v3H5zm2 3v6m10-6v6',
  coffee:'M3 9h14v5a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6ZM17 10h2a3 3 0 1 1-2 5M7 6q2-1 0-4m5 4q2-1 0-4',
  tea:'M4 12h16q-1 8-8 8t-8-8Zm8-2Q10 5 17 3q1 6-5 7Z',

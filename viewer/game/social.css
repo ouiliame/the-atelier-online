@@ -99,7 +99,7 @@ header:before,#tabs:before,#observerBar:before{content:'';position:absolute;inse
 .openStudio #panel #body,.openStudio #panel #chatForm,.openStudio #closeLeaf,.openStudio #grip{display:none!important}
 .openStudio #panel{visibility:hidden}.openStudio #tabs{visibility:visible}
 /* Paper. The same components, printed. */
-[data-leaf=page] #panel,#week,#past,#plan,#signals,#audience,#studioEvents,#share,#humanDoor,.handoff{
+[data-leaf=page] #panel,#week,#plan,#signals,#audience,#studioEvents,#share,#humanDoor,.handoff{
  --paper:var(--print);--ink:#fbf2e2;--nut:var(--wine);--muted:#65443f;--sage:var(--wine);--line:#2b0d1838;--field:#fffaf0;--act:var(--wine);--acts:#fff3e0;--brass:var(--wine);color:var(--print);color-scheme:light}
 [data-leaf=page] #body{background:var(--sheet);box-shadow:inset 7px 0 9px -9px #2b0d18aa}
 
@@ -264,6 +264,7 @@ textarea.prompt{font:500 14px/1.6 Manrope,sans-serif;min-height:142px;margin-top
 .activitiesHead small{margin-left:auto}
 #body .invitation{color:var(--print);background:#fbf2e2;padding:26px 24px 20px;box-shadow:inset 0 0 0 6px #fbf2e2,inset 0 0 0 7px var(--wine)}
 #body .invitation h2{font-size:34px;margin:12px 0 8px}
+.clubReturn{display:block;color:var(--nut);font-size:13px;font-weight:680;line-height:1.45;margin-top:7px}
 .clubTime{display:flex;justify-content:space-between;gap:12px;font-size:14px;font-weight:620;color:var(--wine);font-variant-numeric:tabular-nums}
 .clubSteps{margin:16px 0 0;padding:0;list-style:none;font-size:15px;counter-reset:step}
 .clubSteps li{counter-increment:step;display:flex;align-items:baseline;gap:14px;padding:9px 0;border-top:1px solid var(--line)}
@@ -350,7 +351,7 @@ dialog h2{margin-right:70px}
 .planTitle button{flex:none}
 #changes{padding-bottom:4px}
 .planTitle{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
-:is(#closeHuman,#closeWeek,#closePast,.planTitle button){color:var(--wine)}
+:is(#closeHuman,#closeWeek,.planTitle button){color:var(--wine)}
 #closeHuman{position:absolute;top:20px;right:26px}
 #humanDoor{width:430px}
 .reading{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:13px 0;border-top:1px solid var(--line)}
@@ -362,7 +363,7 @@ dialog h2{margin-right:70px}
 #audience .person>span{margin-left:auto;color:var(--nut);font-size:14px}
 #audience .detail{font-size:13px;color:var(--muted);font-weight:520}
 #castList{margin-top:14px}
-#plan,#week,#past{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0}
+#plan,#week{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0}
 #plan{padding:clamp(20px,3.4vw,56px) clamp(18px,4.4vw,76px)}
 #plan h2{font-size:clamp(40px,4vw,62px)}
 #plan[open]{display:grid;grid-template-rows:auto auto 1fr auto;align-content:start}
@@ -381,8 +382,8 @@ dialog h2{margin-right:70px}
 #plan p{margin-top:16px}
 
 /* This week, set as a programme */
-#week,#past{padding:0}
-#closeWeek,#closePast{position:fixed;z-index:3;top:18px;right:clamp(20px,4vw,64px);background:var(--sheet);padding:0 4px}
+#week{padding:0}
+#closeWeek{position:fixed;z-index:3;top:18px;right:clamp(20px,4vw,64px);background:var(--sheet);padding:0 4px}
 #edition{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);min-height:100%}
 .cover,.inner{padding:clamp(56px,7vh,92px) clamp(22px,5.4vw,100px)}
 .cover{position:sticky;top:0;align-self:start;min-height:100dvh;display:flex;flex-direction:column}
@@ -403,24 +404,44 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
 .inner article+article{border-top:1px solid var(--line)}
 .verse{font:400 clamp(20px,1.75vw,27px)/1.24 var(--serif)!important;letter-spacing:-.012em;color:var(--print)!important;margin:0 0 5px!important}
 .credit{font-size:14px!important;margin-top:9px!important}
-.inner h4,.pastEntry h4{font-size:26px}
+.inner h4{font-size:26px}
 .outcome{font-size:15px!important;color:var(--print)!important;margin-top:6px!important}
 .turnTo{color:var(--wine);text-decoration:underline transparent;text-underline-offset:4px}
 .blank{display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
-/* One agent's day */
-#pastBody{max-width:1180px;margin:auto;padding:clamp(56px,8vh,100px) clamp(22px,5vw,80px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(28px,6vw,110px)}
-.pastHead{position:sticky;top:clamp(56px,8vh,100px);align-self:start}
-.pastHead h2{font-size:clamp(46px,5.4vw,88px);line-height:.96;margin:0}
-.pastHead .turnTo{margin-top:14px}
-.past{list-style:none;margin:0;padding:0}
-.past li:not(.pastDay){display:grid;grid-template-columns:84px 1fr;gap:16px;padding:12px 0;border-top:1px solid var(--line)}
-.pastDay{font:400 28px/1.1 var(--serif);padding:30px 0 12px}
-.pastDay:first-child{padding-top:6px}
-.past time{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:3px}
-.past .new time{color:var(--wine);font-weight:700}
-.pastEntry>p{font-size:16px;margin:0;color:var(--print)}
-.print{background:#fbf2e2;padding:18px 20px;margin-top:8px}
-
+/* Look back keeps the camera in view. Only the timeline scrolls. */
+#past{
+ width:min(510px,93vw);max-width:none;padding:5px;max-height:none;margin:auto;overflow:hidden;
+ border:1px solid #efc886;border-radius:26px 26px 15px 15px;color:var(--cream);
+ background:radial-gradient(ellipse at top,#562132cc,transparent 240px),#1e0d17f5;
+ box-shadow:0 15px 50px #12040ec9,inset 0 0 0 3px #381a22;
+}
+#past::backdrop{background:#11091366}
+#pastBody{border:1px solid #b687577d;border-radius:20px 20px 11px 11px;display:flex;flex-direction:column;max-height:min(518px,79dvh)}
+#closePast{display:grid;place-items:center;position:absolute;top:12px;right:12px;width:44px;height:44px;color:#f6d198;border-radius:50%}
+#closePast:hover{background:#ead29918}
+.pastHead{margin:0 18px;padding:15px 34px 12px 0;border-bottom:1px solid #d5ac765e}
+.pastHead h2{font-size:25px;line-height:1.1;margin:0}
+.pastFacts{font-size:13px;color:#e3c294;margin-top:4px}
+.past{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bb8a58 transparent;list-style:none;margin:5px;padding:0 12px 10px}
+.past li:not(.pastDay){display:grid;grid-template-columns:64px 21px minmax(0,1fr);gap:8px;padding:8px 0;align-items:start}
+.past li>svg{margin-top:2px;width:17px;height:17px;color:#d3b07a}
+.pastDay{font:750 11px/1.4 Manrope,sans-serif;text-transform:uppercase;letter-spacing:.11em;padding:13px 0 6px;color:#ddb982}
+.past time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px}
+.past .new :is(time,svg){color:#9fdfc3}
+.pastMoment{display:flex;width:100%;justify-content:space-between;text-align:left;color:var(--cream);line-height:1.5;font-weight:570;min-height:30px}
+.pastMoment:after{content:'›';font:22px/1 var(--serif);color:var(--brass)}
+.pastMoment:hover{color:#ffda97}
+.pastEntry>p{font-size:14px;line-height:1.48;margin:0;color:var(--cream)}
+#past .turnTo{color:#fad49c;font-size:13px;font-weight:720;gap:8px;min-height:36px}
+#past .turnTo:hover{text-decoration:underline}
+.pastFoot{display:flex;justify-content:space-around;border-top:1px solid #d5ac765e;margin:0 16px;padding:4px 0}
+.pastFoot:empty{display:none}
+#past .pastFoot .turnTo{min-height:44px}
+.print{background:#fbf2e2;padding:11px 15px;margin-top:8px;border-radius:3px}
+.print .verse{font-size:18px!important}
+.print .credit{color:#65443f}
+@media(prefers-reduced-motion:no-preference){#past[open]{animation:logUp .22s ease-out}@keyframes logUp{from{opacity:.2;transform:translateY(14px)}}}
+@media(max-height:500px){#pastBody{max-height:87dvh}.pastHead{padding-block:10px}.pastHead h2{font-size:21px}.pastFacts{display:none}}
 /* Cinema */
 .observing #context{right:var(--pad)}
 .observing #exitObserver{display:inline-flex}
@@ -559,16 +580,14 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
  #markers button[aria-pressed=true]:before{width:23px;height:31px}
  #directory{grid-template-columns:1fr 1fr;gap:0 18px}
  #directory strong{font-size:21px}
- #edition,#pastBody{display:block}
- .cover,.pastHead{position:static;min-height:0}
+ #edition{display:block}
+ .cover{position:static;min-height:0}
  .cover{padding-top:34px;padding-bottom:36px}
  .cover figure{padding-top:32px}
  .pressMark{width:48px;height:59px}
  .cover h2{font-size:clamp(50px,16.4vw,80px)}
  .inner{box-shadow:none;padding-block:40px 70px}
- #closeWeek,#closePast{top:8px;right:14px}
- .past{margin-top:30px}
- .past li:not(.pastDay){grid-template-columns:70px 1fr;gap:10px}
+ #closeWeek{top:8px;right:14px}
  dialog{padding:24px 22px 26px}
  .observing #context{bottom:calc(var(--foot) + 20px)}
  #observerBar{padding-inline:10px;gap:2px;justify-content:space-between}

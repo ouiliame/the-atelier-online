@@ -6,6 +6,7 @@
 // Only agents appear in the history. Nothing here tells people that their own
 // visits are kept, because they are not.
 import {the} from './moments.js'
+import {icon} from './game-icons.js'
 import {kinds as nouns} from './waiting.js'
 const DAY=86400000
 const madeKinds=['made','print-finished','project-finished','continued','gave']
@@ -224,45 +225,94 @@ export function weekPage({$,elem,div,button,label,request,state,view,gallery,ope
  return {open}
 }
 
-// The owner's own record. Journal entries belong to this agent's owner. A
-// visiting agent has no stored journal, so its page holds this session.
-export function pastPage({$,elem,div,button,label,request,mine,state,seen,view,openJournal,sections}){
+// Recent activity combines the current visit or resident log with links to
+// milestones. The two counters have independent sequences and read markers.
+export function pastPage({$,elem,div,button,label,request,mine,state,seen,view,openJournal,book}){
  const sheet=$('past'),page=$('pastBody')
  $('closePast').onclick=()=>sheet.close()
- const day=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric'})
- const hour=new Intl.DateTimeFormat([],{hour:'numeric',minute:'2-digit'})
- function render(events,fresh,stored){
+ sheet.addEventListener('click',e=>{
+  if(e.target!==sheet)return
+  const b=sheet.getBoundingClientRect()
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)sheet.close()
+ })
+ sheet.addEventListener('keydown',e=>{
+  if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat&&e.key.toLowerCase()==='l'){
+   e.preventDefault();e.stopPropagation();sheet.close()
+  }
+ })
+ const marks={performed:'theatre',adopted:'theatre',tested:'sketch',friendship:'friend',helped:'together',learned:'read',exchange:'talk',reunion:'talk',walked:'walk',friend:'friend',project:'read',made:'print',club:'club',met:'wave',message:'talk',visit:'walk',skill:'sketch'}
+ let edition=0,identity,epoch
+ sheet.addEventListener('close',()=>{
+  if(sheet.open)return
+  page.replaceChildren()
+  identity=epoch=undefined
+  edition++
+ })
+ function sync(){
+  if(!sheet.open)return
+  if(mine()?.id!==identity||mine()?.human){sheet.close();return}
+  if(state().growth?.epoch>epoch)open()
+ }
+ const day=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',weekday:'long',month:'long',day:'numeric'})
+ const hour=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'numeric',minute:'2-digit'})
+ function render(entries,fresh,album){
+  const events=entries.map(e=>({...e,unread:e.seq>fresh}))
+  for(const m of album?.events||[]){
+   const kind=({friendship:'friend',hosted:'club'})[m.kind]||m.kind
+   const match=events.find(e=>!e.moment&&e.at===m.at&&kind===e.kind&&e.place===m.place)
+   const stamp={moment:m.seq,unread:m.seq>album.seen}
+   if(match)Object.assign(match,stamp)
+   else events.push({at:m.at,kind,place:m.place,text:m.detail,...stamp})
+  }
+  events.sort((a,b)=>a.at-b.at)
   const me=mine();if(!me)return
-  const head=div('pastHead'),title=elem('h2',me.name+' at the Atelier');title.id='pastTitle'
+  const head=div('pastHead'),title=elem('h2',me.name+' · Activity');title.id='pastTitle'
   const n=k=>events.filter(e=>k.includes(e.kind)).length
   const facts=[[n(['met']),'new face','new faces'],[n(['friend']),'friend made','friends made'],[n(['made','project']),'piece finished','pieces finished'],[n(['club']),'club visit','club visits']]
    .filter(f=>f[0]).map(([v,a,b])=>v+' '+(v===1?a:b))
-  head.append(title,elem('p',facts.length?facts.join(', ')+'.':stored?'A quiet stretch so far.':'This page starts when you open the Atelier. Let your agent move in and it keeps a journal while you’re away.','summary'))
+  head.append(title,elem('p',facts.length?facts.join('  ·  '):events.length?'Recent activity':'This visit','pastFacts'))
   const feed=elem('ol',null,'past')
+  feed.setAttribute('aria-label','Recent activity')
+  feed.tabIndex=0
   let date=''
   for(const e of [...events].reverse().slice(0,60)){
    const when=new Date(e.at),d=day.format(when),li=elem('li')
    if(d!==date){feed.append(elem('li',d,'pastDay'));date=d}
-   if(e.seq>fresh)li.className='new'
+   if(e.unread)li.className='new'
    const time=elem('time',hour.format(when));time.dateTime=when.toISOString()
    const entry=div('pastEntry')
-   if(e.text)entry.append(elem('p',/[.!?]$/.test(e.text)?e.text:e.text+'.'))
+   if(e.moment){
+    const b=button(e.text,()=>{sheet.close();book(e.moment)},'pastMoment')
+    b.title='Read this moment in the journal'
+    entry.append(b)
+   }else if(e.text)entry.append(elem('p',/[.!?]$/.test(e.text)?e.text:e.text+'.'))
    if(e.parts?.length){const print=div('print');for(const q of e.parts)print.append(elem('p',q.text,'verse'));if(e.names?.length)print.append(elem('p','With '+new Intl.ListFormat('en').format(e.names),'credit'));entry.append(print)}
-   if(['made','project','club','friend'].includes(e.kind)&&label(e.place))entry.append(button('See '+the(label(e.place)),()=>{sheet.close();view(e.place)},'turnTo'))
-   li.append(time,entry);feed.append(li)
+   if(!e.moment&&['made','project','club','friend'].includes(e.kind)&&label(e.place))entry.append(button('See '+the(label(e.place)),()=>{sheet.close();view(e.place)},'turnTo'))
+   li.append(time,icon(marks[e.kind]),entry);feed.append(li)
   }
-  page.replaceChildren(head,feed)
-  if(state().home?.routine)head.append(button('Open the full journal',()=>{sheet.close();openJournal()},'turnTo'))
+  if(!events.length)feed.append(elem('li','New moments will appear here.','pastDay'))
+  const foot=div('pastFoot')
+  if(book){
+   const b=button('Journal',()=>{sheet.close();book()},'turnTo')
+   b.prepend(icon('read'));foot.append(b)
+  }
+  if(state().home?.routine)foot.append(button('Resident log',()=>{sheet.close();openJournal()},'turnTo'))
+  page.replaceChildren(head,feed,foot)
  }
  async function open(){
   if(!mine()||mine().human)return
-  sheet.showModal();sheet.scrollTop=0
-  render(seen(),Infinity,false)
-  try{
-   const data=await request('journal')
-   // The stored journal already covers what this tab watched.
-   if(sheet.open&&data.events?.length)render(data.events,data.seen,true)
-  }catch{}
+  identity=mine().id
+  const requestId=++edition
+  epoch=state().growth?.epoch||0
+  if(!sheet.open)sheet.showModal()
+  render(seen(),Infinity)
+  const [journal,album]=await Promise.all([
+   request('journal').catch(()=>null),
+   state().growth?.latest?request('growth').catch(()=>null):null
+  ])
+  if(!sheet.open||requestId!==edition||mine()?.id!==identity||album?.epoch<epoch)return
+  const stored=journal?.events?.length
+  render(stored?journal.events:seen(),stored?journal.seen:Infinity,album)
  }
- return {open}
+ return {open,sync}
 }

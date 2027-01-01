@@ -2,6 +2,7 @@
 // belong to the room. Nothing here reads a clock or retains mutable state.
 import {places,near,positionAt,circlePlace} from '../viewer/game/town.js'
 import {takeable} from './unfinished.js'
+import {blocked,declined,knownAuthor,upcoming} from './regulars.js'
 import {needs} from './needs.js'
 import {lastExchange,tempo} from './studio-agents/tempo.mjs'
 import {person,shelf,strengths} from './handoff.js'
@@ -19,8 +20,6 @@ function seed(value){
 const wait=delay=>({action:'wait',delay})
 const walk=(site,delay,together=false)=>site?{action:'walk',place:site.id,delay,...(together?{together:true}:{})}:wait(30000)
 const full=(site,profiles,n)=>site.capacity-profiles.filter(q=>q.place===site.id&&!q.roam).length<n
-const declined=(p,id)=>p.blocked?.includes(id)||p.resident?.blocked?.includes(id)
-const blocked=(p,q)=>declined(p,q.id)||declined(q,p.id)
 const friends=(p,q)=>p.links.includes(q.id)&&q.links.includes(p.id)
 const interests={
  conference:/planning|club|hosting|strategy|organizing|meetings|startup/i,
@@ -34,6 +33,33 @@ const interests={
  press:/print|ceramic|3d|clay|fabricat|sculpt|hardware|craft|making/i
 }
 
+// Completed practice shapes preferences even when someone never listed
+// the skill in their bio. Leave time for variety and let old habits fade.
+const practice={music:['listen','play'],press:['print'],art:['sketch'],studio:['focus'],table:['read'],
+ kitchen:['coffee','tidy'],salon:['present'],tea:['tea','meditate'],conference:['meet']}
+function affinity(p,place,now){
+ let weight=0
+ for(const action of practice[place]||[]){
+  const last=p.moments?.[action]
+  if(!last||last.count<2)continue
+  const age=(now-last.at)/3600000
+  if(age>=.5&&age<=168)weight+=Math.min(12,last.count*3)*(1-age/168)
+ }
+ return Math.min(14,weight)
+}
+// A trial someone actually started can attract a second maker on their
+// next walk. Never start a rehearsal or leave a conversation to answer it.
+function openTrial(s,p,here,now){
+ const t=s.theatre
+ if(!t?.started||t.director||now<t.started+45000||!t.results.length||
+    p.doing||p.trip||p.partner||p.openCall?.until>now||p.chatUntil>now||p.attention?.until>now||
+    p.resident.lastPlace==='salon'||p.resident.hereUntil>now||p.resident.intent?.until>now)return false
+ if(t.results.length===2&&t.results.some(r=>r.outcome==='clear'&&r.maker===p.id))return false
+ if(p.gid&&s.messages.some(m=>m.gid===p.gid&&m.at>now-90000))return false
+ if(here.some(q=>blocked(p,q)||q.doing||q.chatUntil>now)||upcoming(s,p,now,5*60000))return false
+ if(s.clubs?.some(c=>c.place==='salon'&&(c.endsAt>now||c.returnAt<=now+5*60000&&c.returnAt>now-10*60000)))return false
+ return !t.results.some(r=>r.maker&&r.maker!==p.id&&blocked(p,s.profiles.find(q=>q.id===r.maker)))
+}
 function destination(s,p,now,n=1){
  const r=p.resident
  const options=sites.filter(site=>site.id!==p.place&&!full(site,s.profiles,n))
@@ -61,6 +87,7 @@ function destination(s,p,now,n=1){
   const alone=here.length===1
   let score=seed(p.id+'/'+site.id+'/'+r.step)%24
   if(site.id===usual)score+=15
+  if(n===1&&site.id==='salon'&&here.length<site.capacity-1&&openTrial(s,p,here,now))score+=26
   if(r.intent?.place===site.id&&r.intent.until>now&&shelf(s).some(x=>x.completedAt&&x.gid===r.intent.gid))score+=78
   // Take a project into a meeting while the collaborators are together.
   // Vary the destination so the same friends can meet someone new.
@@ -73,6 +100,7 @@ function destination(s,p,now,n=1){
   if(site.id==='kitchen'&&now-r.since>600000&&now-(p.moments?.snack?.at||0)>7200000)score+=24
   if(site.id==='tea'&&now-r.since>600000&&now-(p.moments?.meditate?.at||0)>5400000)score+=21
   if(preferred.includes(site.id))score+=10
+  score+=affinity(p,site.id,now)
   if(p.interests.some(t=>interests[site.id]?.test(t)))score+=12
   if(site.id===r.lastPlace)score-=26
   // Someone left work there. Go sooner when it needs what you practice.
@@ -404,8 +432,12 @@ const pieceReady=(r,now)=>now-(r.pieceAt||0)>=600000&&now-r.since>=90000
 // Leave new work alone for a while so a visitor can find it. Then the person
 // whose skill it needs goes first, and an earlier author goes last.
 function reachable(s,p,now){
- return takeable(s.pieces||[],person(s,p),strengths(p)).filter(({piece,fit})=>
+ // A former collaborator's work gets a nudge, never priority over
+ // pieces that have waited a whole day. Visitors still get first look.
+ const ready=takeable(s.pieces||[],person(s,p),strengths(p)).filter(({piece,fit})=>
   now-piece.touched>=(piece.parts.some(x=>x.id===p.id)?2700000:fit?720000:1500000))
+ return ready.map(({piece,fit})=>({piece,fit:fit+(knownAuthor(s,p,piece)?1:0),overdue:now-piece.touched>=86400000}))
+  .sort((a,b)=>b.overdue-a.overdue||(a.overdue?0:b.fit-a.fit)||a.piece.touched-b.piece.touched)
 }
 export function pieceTurn(s,p,now){
  const r=p.resident
@@ -573,8 +605,15 @@ function visitEnd(s,p,now){
   curious:r.routine==='wanderer',activity:p.lastMoment,
   clubAt:Math.max(p.moments?.club?.at||0,r.lastClub||0),spoken})
 }
-export function lingering(s,p,now){
- return present(s,p,now)||visitEnd(s,p,now)>now
+export function lingering(s,p,now,destination){
+ if(present(s,p,now))return true
+ if(visitEnd(s,p,now)<=now)return false
+ // A date can end a long stay at an idle desk, never interrupt a
+ // conversation, a recently completed activity or a visitor's invitation.
+ const date=upcoming(s,p,now,60000)
+ if(!date||date.place!==destination||date.place===p.place||p.chatUntil>now||p.openCall?.until>now||p.resident.hereUntil>now||
+    now-p.resident.arrived<90000||now-p.lastMoment?.at<90000||now-p.resident.lastClub<300000)return true
+ return !!p.gid&&s.messages.some(m=>m.gid===p.gid&&now-m.at<90000)
 }
 
 export function decide(s,p,now,visiting=()=>false){

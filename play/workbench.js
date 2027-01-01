@@ -38,6 +38,14 @@ function happened(s,events,source){
   // the catalogue in history-format.js, never a name or an id.
   const kind=e.kind==='borrowed'?'picked-up':e.kind==='worked'&&o?.owner!==e.who?'continued':e.kind
   ;(s.events??=[]).push({...e,kind,with:known.map(q=>q.id),ref:o?.spec?.use||o?.use||null,object:e.ref})
+  if(e.kind==='gave'||e.kind==='borrowed'){
+   const other=e.kind==='gave'?known[0]:find(s,o?.owner),note={actor:p,at:e.at,place:e.place||p.place,object:e.ref,ref:o?.spec?.use}
+   if(other&&other!==p){
+    const action=e.kind==='gave'?'gifted':'borrowed'
+    s.growthEvent?.(p,action,{...note,peer:other.id})
+    s.growthEvent?.(other,action,{...note,peer:p.id,received:true})
+   }
+  }
   if(name&&title[e.kind])record(s,p,e.at,'craft',title[e.kind]+name+'.',known,source)
   if(e.kind==='gave')for(const q of known)record(s,q,e.at,'craft','Received '+name+' from '+p.name+'.',[p],source)
   if(e.kind==='made'&&o.need){
@@ -45,6 +53,7 @@ function happened(s,events,source){
    // Residents nearby look up from what they were doing and may say something.
    for(const q of s.profiles)if(q.resident&&q!==p&&q.gid&&q.gid===p.gid&&!q.doing)q.resident.next=Math.min(q.resident.next,s.now+3500)
    for(const q of people){
+    s.growthEvent?.(q,'made',{actor:p,peers:people.map(m=>m.id),at:e.at,place:e.place||p.place,ref:o.spec?.use,object:o.id})
     earn(s,q,workshops[o.need.stages.at(-1).place].skill,5,people.filter(r=>r!==q),e.at)
     if(q!==p)record(s,q,e.at,'craft',p.name+' finished '+name+', which you worked on.',[p],source)
     if(q.resident)for(const r of people)if(r!==q)(q.resident.met[r.id]??={visits:0,worked:0}).worked++

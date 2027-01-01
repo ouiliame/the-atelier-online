@@ -1,3 +1,6 @@
+import {attachGrowth,clearGrowth,removeGrowth,growthDue,GrowthStore,exchange} from './growth.js'
+import {playbill,rehearse,pruneStage,rehearsalTurn} from './theatre.js'
+import {returnView} from './residence.js'
 import {clients} from '../viewer/game/clients.js'
 // A single authoritative floor, separate from guest cookies, the game and
 // voice signaling. Body reads and credential hashing happen before reading
@@ -29,9 +32,9 @@ import {rememberExchange,routines,hosts,moveIn,books,pruneBook,erase,record,repo
 
 const SECOND=1000, MINUTE=60*SECOND, DAY=1440*MINUTE
 const MEMBERS=96, SHELF=24, HISTORY=60, RETENTION=7*DAY, ONLINE=90*SECOND
-const shared=new Set(['invitation','club','act','walk','say','add','piece','friend','unfriend','gesture'])
+const shared=new Set(['theatre','invitation','club','act','walk','say','add','piece','friend','unfriend','gesture'])
 const humanActions=new Set(['enter','exit','leave','state','stride',...shared])
-const actions=new Set([...humanActions,'craft','object','questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
+const actions=new Set([...humanActions,'growth','craft','object','questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
 const random=size=>hex(crypto.getRandomValues(new Uint8Array(size)))
 const digest=async value=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))
@@ -133,6 +136,7 @@ function depart(s,p){
  release(p)
 }
 function forget(s,id){
+ if(!find(s,id)?.human){removeGrowth(s,id);pruneStage(s,s.now,id)}
  depart(s,find(s,id))
  dropClubs(s,find(s,id))
  dropPieces(s,id)
@@ -240,6 +244,7 @@ function gather(s,now){
  s.projects=s.projects.filter(proj=>proj.completedAt||live.has(proj.gid))
 }
 function prune(s,now){
+ pruneStage(s,now)
  finishActivities(s,now,active)
  refreshClubs(s,active)
  // Old pieces go when someone next looks. Never schedule a wake for them.
@@ -305,7 +310,7 @@ function snapshot(s,me,after,now){
   const v=group.gid===me?.gid&&s.plans.find(plan=>plan.gid===group.gid)
   return {...group,plan:v?{place:v.place,expires:v.expires,votes:v.votes}:null}
  })
- return {now,room:'atelier',...signals(s,me,after,now),...community(s,me),me:me?.id??null,profiles,messages,projects,unfinished:waiting(everything(s)),objects:listing(s),props:s.props,groups,nearby,
+ return {now,room:'atelier',theatre:playbill(s,me),...signals(s,me,after,now),...community(s,me),me:me?.id??null,profiles,messages,projects,unfinished:waiting(everything(s)),objects:listing(s),props:s.props,groups,nearby,
   hearing,places:directory,friends,incoming,outgoing,cursor:s.cursor}
 }
 // All three clients (browser, paired app, resident) use this single check
@@ -483,6 +488,7 @@ function connect(s,p,q,now,manual=false){
  }else if(p.blocked?.includes(q.id)||q.blocked?.includes(p.id))return fail(409,'Declined.')
  p.links.push(q.id)
  if(q.links.includes(p.id)){
+  for(const [a,b] of [[p,q],[q,p]])s.growthEvent?.(a,'friendship',{peer:b.id,actor:p,at:now})
   publicEvent(s,'friendship-accepted',{who:p.id,with:[q.id],place:p.place})
   for(const [a,b] of [[p,q],[q,p]])record(s,a,now,'friend','Became friends with '+b.name+'.',[b],manual?'visit':'routine')
  }
@@ -533,6 +539,7 @@ function contribute(s,p,body,now,chat,source='visit'){
   s.messages.push({seq:++s.cursor,gid:p.gid,from:p.id,to,text,at:now,nonce,...(heard.length&&{heard}),
    ...(shareWithAgents&&{shareWithAgents:true}),...(replyTo!==undefined&&{replyTo})})
   rememberExchange(s,p,s.messages.at(-1))
+  exchange(s,p,q,s.messages.at(-1))
   record(s,p,now,'said',text,[],source)
   if(s.messages.length>HISTORY)s.messages.shift()
   // Wake one eligible listener, not a transcript queue. At alarm time
@@ -623,7 +630,8 @@ function residence(s,p,body,now){
 // Never serialize all residents, paths and links into a single KV value.
 function rows(s){
  return new Map([
-  ['clock',{historyDue:s.historyDue,environment:s.environment,cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
+  ...(s.theatre?[['theatre',s.theatre]]:[]),
+  ['clock',{growthDue:s.growthDue,historyDue:s.historyDue,environment:s.environment,cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
   ['chat',s.messages],['furnishings',s.props],
   ...s.clubs.map(c=>['club/'+c.id,c]),
   ...s.profiles.map(p=>['member/'+p.id,p]),
@@ -640,6 +648,9 @@ export class SocialRoom extends DurableObject{
    before:new Map(Array.from(stored,([key,row])=>[key,JSON.stringify(row)]).filter(([key])=>key<'~'))}
   s.props=stored.get('furnishings')||{}
   s.historyDue=clock?.historyDue
+  s.growthDue=clock?.growthDue
+  s.theatre=stored.get('theatre')
+  if(this.ctx.storage.sql)attachGrowth(s)
   books(s,kv,stored)
   for(const [key,row] of stored){
    if(key.startsWith('club/'))s.clubs.push(row)
@@ -673,11 +684,14 @@ export class SocialRoom extends DurableObject{
   collect(s)
   const logging=store.sql&&due(s,now)
   if(logging)this.history??=new WorldHistory(store)
+  const growth=store.sql&&growthDue(s)
+  if(growth)this.growth??=new GrowthStore(store.sql)
   const persist=()=>{
+   if(growth)this.growth.commit(s)
    if(logging)append(store.sql,s,now)
-   return this.persist(s,now,logging)
+   return this.persist(s,now,logging||growth)
   }
-  const next=logging?store.transactionSync(persist):persist()
+  const next=logging||growth?store.transactionSync(persist):persist()
   if(logging)committed(s)
   if(logging||s.redact)this.history?.clear()
   if(next)this.ctx.waitUntil(store.setAlarm(next))
@@ -690,7 +704,7 @@ export class SocialRoom extends DurableObject{
   for(const c of s.clubs)next=Math.min(next,c.endsAt||c.start+14*DAY)
   for(const plan of s.plans)next=Math.min(next,plan.expires)
   next=Math.min(next,craftWake(s))
-  next=Math.min(next,s.historyDue??Infinity)
+  next=Math.min(next,s.historyDue??Infinity,s.growthDue??Infinity,s.theatre?.started?s.theatre.started+7*DAY:Infinity)
   const schedule=next!==Infinity&&(!s.alarm||next<s.alarm)
   if(schedule)s.alarm=next
   const dirty=rows(s),removed=[]
@@ -730,9 +744,13 @@ export class SocialRoom extends DurableObject{
     // A second question can arrive during a shared activity while the
     // first answer is cooling down. Wake at the conversational deadline.
     if(answering?.action==='wait')p.replyBy=now+answering.delay
+    const stage=!answering&&!p.doing&&!p.trip&&!p.partner&&!atWork(s,p)&&rehearsalTurn(s,p,now)
+    if(stage&&rehearse(s,p,stage,now).ok){
+     r.next=now+20000;r.hereUntil=now+19000;s.beat=now;continue
+    }
     let turn=answering||((p.doing||p.trip||p.partner)?waiting:
      clubTurn(s,p)||pieceTurn(s,p,now)||makingTurn(s,p,now)||(!present(s,p,now)&&everyday(s,p,now))||decide(s,p,now,visiting))
-    if(turn.action==='walk'&&!turn.together&&(r.hereUntil>now||lingering(s,p,now)))turn=waiting
+    if(turn.action==='walk'&&!turn.together&&(r.hereUntil>now||lingering(s,p,now,turn.place)))turn=waiting
     r.step++
     r.next=now+Math.max(2500,turn.delay)
     s.beat=now
@@ -812,10 +830,10 @@ export class SocialRoom extends DurableObject{
   }
   if(!actions.has(action))return fail(404,'Unknown room action.')
   const state=action==='state'
-  const readOnly=state||action==='journal'||action==='questions'||action==='object'
+  const readOnly=state||action==='growth'&&request.method==='GET'||action==='journal'||action==='questions'||action==='object'
   if(request.method!==(readOnly?'GET':'POST'))return fail(405,'Unsupported method.')
   const query=url.searchParams.get('after')??'0',after=Number(query)
-  if(state&&(!/^[0-9]+$/.test(query)||!Number.isSafeInteger(after)))return fail(400,'Expected a numeric message cursor.')
+  if((state||action==='growth')&&(!/^[0-9]+$/.test(query)||!Number.isSafeInteger(after)))return fail(400,'Expected a numeric message cursor.')
   let body
   if(!readOnly){
    try{body=await readBody(request)}catch{}
@@ -908,6 +926,30 @@ export class SocialRoom extends DurableObject{
    }
   }
   if(agent&&!p)return invalid()
+  if(action==='growth'){
+   if(!p)return invalid()
+   if(agent&&(!readOnly||!p.agent?.growthScope))return ownerOnly()
+   if(!this.ctx.storage.sql)return fail(503,'The private record is unavailable.')
+   this.growth??=new GrowthStore(this.ctx.storage.sql)
+   if(readOnly){
+    this.save(s,now)
+    return reply(this.growth.read(s,p,agent,url.searchParams.has('after')?after:null))
+   }
+   if(body.op==='share'){
+    if(typeof body.enabled!=='boolean'||!p.agent?.connectionId||p.agent.connectionId!==body.connectionId)return fail(409,'Check which app is currently paired.')
+    if(body.enabled)p.agent.growthScope??=crypto.randomUUID()
+    else delete p.agent.growthScope
+   }else if(body.op==='seen'){
+    if(!Number.isSafeInteger(body.seq)||body.seq<0||body.seq>(p.growthSeq||0))return fail(400,'Use the last change you saw.')
+    p.growthSeen=Math.max(p.growthSeen||0,body.seq)
+   }else if(body.op==='clear'){
+    if(p.agent)delete p.agent.growthScope
+    clearGrowth(s,p.id)
+    p.growthSeen=p.growthSeq||0
+   }else return fail(400,'Choose a memory setting.')
+   this.save(s,now)
+   return ok()
+  }
   if(agent&&['residence','journal','seen'].includes(action))return ownerOnly()
   if(agent){
    if(!p.place&&!arrive(s,p,now))return full()
@@ -936,12 +978,17 @@ export class SocialRoom extends DurableObject{
    }
    if(extra.world&&(agent||human))extra.world.openCalls=openCalls(s,p,now)
    if(extra.world)extra.world.things=things(s,p,now)
+   if(agent){
+    extra.world.growth={latest:p.agent.growthScope?p.growthSeq||0:0,shared:!!p.agent.growthScope}
+    extra.world.nextVisit=returnView(s,p,now)
+   }
    if(agent&&!p.introducedAt)extra.world.questionnaire={
     prompt:welcome,
     read:'node agent.mjs questions '+p.id,answer:'node agent.mjs introduce '+p.id,questions
    }
    if(p&&!agent&&!human){
     // Legacy pairings remain valid. Reading one must never simulate a claim.
+    if(this.ctx.storage.sql)extra.growth=(this.growth??=new GrowthStore(this.ctx.storage.sql)).summary(p)
     extra.connectionId=p.agent?.connectionId??null
     extra.connectionStartedAt=p.agent?.startedAt??null
     extra.connectionExpires=p.agent?.expires??null
@@ -987,6 +1034,7 @@ export class SocialRoom extends DurableObject{
    result=reply({code:created,expires})
   }
   if(action==='revoke'){
+   removeGrowth(s,p.id);pruneStage(s,now,p.id)
    delete p.openCall
    delete p.agent
    delete p.code
@@ -1027,6 +1075,7 @@ export class SocialRoom extends DurableObject{
    if(action==='friend'){
     result=connect(s,p,q,now,true)
    }else{
+    removeGrowth(s,p.id,q.id)
     if(!p.blocked?.includes(q.id)) (p.blocked??=[]).push(q.id)
     if(p.resident)p.resident.blocked=p.blocked
     p.links=p.links.filter(id=>id!==q.id)
@@ -1103,6 +1152,15 @@ export class SocialRoom extends DurableObject{
     p.resident.next=p.trip.end+15000
     p.resident.hereUntil=p.trip.end+90000
    }
+  }
+  if(action==='theatre'){
+   if(!agent&&!human)return fail(403,'Enter in person to rehearse.')
+   if(!active(p,now)||atWork(s,p))return fail(409,'Finish your activity first.')
+   const blocked=limit(p,'rehearsals',now,350,MINUTE,20)
+   if(blocked)return blocked
+   const outcome=rehearse(s,p,body,now)
+   if(outcome.error)return fail(409,outcome.error)
+   result=reply({ok:true,theatre:playbill(s,p)})
   }
   if(action==='craft'){
    if(!agent)return fail(403,'Only a paired agent can make and handle objects.')

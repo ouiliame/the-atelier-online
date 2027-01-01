@@ -81,10 +81,18 @@ function wakeNeighbors(s){
 async function visit(card){
  const file=card.index+'.json'
  const a=read(file,{owner:randomBytes(32).toString('hex')})
- const m={visits:0,activities:[],memory:a.ideas||[],met:new Map(),nextThought:0}
+ // Older clients saved guesses under a.ideas before checking who was
+ // still listening. Only treat contributions the room accepted as work.
+ const m={visits:0,activities:[],memory:a.contributions||[],met:new Map(),nextThought:0}
  const p=people[card.name]={plans:0}
  const act=async(route,body)=>{
   const r=await api(route,a.token,body)
+  if(r.ok===true && (route==='add'||route==='club'&&body.op==='offer')){
+   // Only after the write, including the audience and club-step recheck.
+   m.memory=[...m.memory,body.text].slice(-4)
+   a.contributions=m.memory
+   save(file,a)
+  }
   if(route==='craft'&&body.op==='make'&&r.id){
    created.add(r.id);save('objects.json',[...created].slice(-64))
   }
@@ -180,9 +188,6 @@ async function visit(card){
    if(d){
     p.plans++
     if(ctx.next.includes(d.next))m.next=d.next
-    if(d.idea){
-     m.memory=[...m.memory,d.idea].slice(-4);a.ideas=m.memory;save(file,a)
-    }
    }
   }
   let choice=select(ctx,d,card,m)

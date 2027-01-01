@@ -103,7 +103,7 @@ function move(r,m,x,y,z,turn,amount,desk){
 }
 // Everything a person does because of somebody else. While their hands are
 // busy with an activity, only the face and the turn of the head answer.
-function gesture(g,t,dt,all,quiet,busy=false){
+function gesture(g,t,dt,all,quiet,busy=false,watching=false){
  const r=g.actor.tagRig,time=t+g.phase,wave=t-g.wave,elapsed=t-g.talk
  const lotus=g.pose==='meditate',desk=g.pose==='work',standing=g.pose==='idle'
  const talking=step(elapsed,0,.25)*(1-step(elapsed,g.length-.42,g.length))
@@ -116,7 +116,7 @@ function gesture(g,t,dt,all,quiet,busy=false){
   const said=t-peer.talk<peer.length+.7?peer.length+.6:3.2
   interest=max(hi,heart,talking,step(t-g.look,-.17,.2)*(1-step(t-g.look,said,said+1.2)))
  }
- if(interest<.02){
+ if(!watching&&interest<.02){
   const slot=Math.floor(time/5.3),u=time/5.3-slot
   peer=neighbour(g,all)
   if(peer&&chance(slot,g.phase+3)<(desk?.2:.55))interest=.8*step(u,.05,.16)*(1-step(u,.72,.86))
@@ -126,6 +126,12 @@ function gesture(g,t,dt,all,quiet,busy=false){
   const a=g.root.position,b=peer.root.position
   yaw=clamp(direction(atan2(b.x-a.x,b.z-a.z)-g.root.rotation.y),-1.42,1.42)
   pitch=atan2(eyeLine[g.pose]-(eyeLine[peer.pose]||1.5),max(.5,range(a,b)))
+ }
+ if(watching&&!busy&&interest<.02){
+  const a=g.root.position
+  yaw=clamp(direction(atan2(33.43-a.x,-3.15-a.z)-g.root.rotation.y),-1,1)
+  pitch=-.22
+  interest=.88
  }
  const goal=interest*yaw
  g.turn=quiet?goal:damp(g.turn,goal,5,dt)
@@ -258,7 +264,7 @@ function pose(g,now,time,dt,all,quiet){
  const performing=activityPose(g,now,t,speed,quiet)
  // Focused desk work can be interrupted. A sip or a bite cannot, and
  // meditation is left alone.
- if(!dest.walking&&(!performing||!absorbed.has(active)))gesture(g,time,dt,all,quiet,performing&&active!=='focus')
+ if(!dest.walking&&(!performing||!absorbed.has(active)))gesture(g,time,dt,all,quiet,performing&&active!=='focus',g.projection>now)
  if(g.before){
   if(amount===1)g.before=null
   else {settle(r,g.before,amount);followHands(g)}
@@ -362,7 +368,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   g.actor.dispose();g.book.removeFromParent()
   members.delete(id)
  }
- function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[],propsState={}){
+ function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[],propsState={},theatre){
   if(dead)return
   self=me
   world.props={...defaults,...propsState}
@@ -390,6 +396,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
    if(p.waved&&p.waved!==g.p?.waved){g.wave=time;g.warm=true;g.look=time;g.peer=me}
    if(p.engaged&&g.p?.engaged!==p.engaged){g.peer=p.engaged;g.look=time}
    g.p=p
+   g.projection=p.place==='salon'&&theatre?.performedAt?theatre.performedAt+60000:0
    g.club=clubs.find(c=>c.live&&c.place===p.place&&c.attendees.includes(p.id))
   }
   const links=new Set()
@@ -430,7 +437,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   }
   shown=incoming
   const display=forProjector(projects,clubs,serverNow)
-  art.sync(display,live,clubs,serverNow)
+  art.sync(display,live,clubs,serverNow,theatre)
   activities.sync(live,display,serverNow,replay)
   // Someone finished making something. People close by look up, and one waves.
   for(const id of crafted.sync(replay?[]:objects,environment?.lights?.on)){

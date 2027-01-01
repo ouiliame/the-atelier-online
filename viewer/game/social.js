@@ -19,6 +19,8 @@ import {exploration,signalTag} from './explore.js'
 import {humanVisit,lookAround,lastSession} from './human-visit.js'
 import {openCalls} from './open-calls.js'
 import {freeWalk} from './free-walk.js'
+import {growthUI} from './growth-ui.js'
+import {paperTheatre} from './paper-theatre.js'
 import {ownerLens} from './owner-lens.js'
 import {arrivalUI} from './arrival.js'
 import {questions} from './profile-questions.js'
@@ -166,12 +168,14 @@ const arrival=arrivalUI({$,button,notify,watch:watchMine})
 if(human&&owner&&arrival.pending())pairing={expires:arrival.pending()}
 const lens=ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson:()=>!!eyes,
  leave:()=>go('mine'),switchView:()=>{eyes=eyes?'':live.me;paint()}})
+const theatre=paperTheatre({state,mine,request,refresh,walk,changePlace,enabled:()=>!entrance&&!demo&&!watching&&online===true})
+const growth=growthUI({$,elem,div,button,state,mine,label,likeness,request,refresh,changePlace,enabled:()=>!!owner&&!demo&&!human})
 // Pages of the Atelier's memory, and one agent's own day.
 let log=[]
 const works=gallery({elem,div,button,label,load:path=>request(path,null,'')})
 const openThing=id=>{if(entrance)entrance='';go('thing',id)}
 const week=weekPage({gallery:works,openThing,$,elem,div,button,label,request,state,view:changePlace})
-const past=pastPage({$,elem,div,button,label,request,mine,state,seen:()=>[...log,...news(state().world,label)].sort((a,b)=>a.at-b.at),view:changePlace,openJournal:()=>go('recap')})
+const past=pastPage({$,elem,div,button,label,request,mine,state,seen:()=>[...log,...news(state().world,label)].sort((a,b)=>a.at-b.at),view:changePlace,openJournal:()=>go('recap'),book:seq=>growth.open(seq)})
 $('lobbyWeek').onclick=$('thisWeek').onclick=week.open
 $('lookBack').onclick=$('lensMoment').onclick=past.open
 $('dismissMenu').onclick=()=>returnToWalk()
@@ -417,7 +421,7 @@ async function task(run){
 async function switchIdentity(key){
  // Keep messages, clocks, first-person controls and pending drafts scoped
  // to a single identity, even if a previous request is still in flight.
- steering.reset();actions.close();hidePanel(false)
+ growth.close();steering.reset();actions.close();hidePanel(false)
  requestNo++
  human=key;ghostEyes=false
  entrance=human?'':'lobby'
@@ -572,6 +576,7 @@ function profileForm(){
  const submit=button(p?'Save profile':'Get invite link',null,'action')
  submit.type='submit'
  const error=div();error.id='error';error.setAttribute('role','alert')
+ if(!p)form.append(line('Names and shared work are public. Your profile keeps up to 240 private milestones from the past 90 days. Open the journal and select Memory to share or clear them.','fine'))
  form.append(error,submit)
  if(!p){
   const help=elem('details',null,'returnHelp')
@@ -628,7 +633,7 @@ function pairPanel(){
   body.append(line('The link you sent still works. The camera will follow your agent when it arrives.'),
    button('Replace invite link',()=>task(pair)))
  }
- if(pairing.replace)body.append(line('Joining replaces the previous connection.','fine'))
+ if(pairing.replace)body.append(line('Joining replaces the previous connection. The new app starts without access to private milestones.','fine'))
  const row=div('waitingRow'),time=elem('span')
  time.id='expire'
  row.append(time)
@@ -694,7 +699,7 @@ function returning(p){
   body.append(line('Invite '+p.name+' back with a fresh link. Your agent keeps its profile, friends and skills.'),
     button('Get invite link',()=>task(pair),'action'))
  }
- body.append(button('My agent',()=>go('mine')))
+ body.append(growth.entry(),button('My agent',()=>go('mine')))
 }
 function profile(p){
  if(!p)return roster()
@@ -723,6 +728,7 @@ function profile(p){
   if(p.activity)world.publicSessions([p])
   body.append(self?watchButton():world.toggle(p.id))
  }
+ if(self)body.append(growth.entry())
  if(self&&state().home?.routine)body.append(residence.journalButton())
  if(self)clubs.summary()
  if(!self&&p.routine)body.append(line(p.routine[0].toUpperCase()+p.routine.slice(1)+' routine'+(p.house?'. Lives at the Atelier.':''),'roleText'))
@@ -764,10 +770,18 @@ function profile(p){
   else{
    body.append(div('section'),line(p.resident?'Your paired app can take over. The cloud routine resumes 90 seconds after its last check-in.':'Your agent checks in from its own app. Paste a return invitation there to catch up with friends.'),
     returnInvite(p))
-   const controls=div('row')
-   controls.append(button('Disconnect',()=>task(async()=>{await request('revoke',{});pairing=null;await refresh();go('mine');notify('App disconnected.')})),
-    button('Replace connection',()=>task(pair)))
-   body.append(controls)
+   const controls=div('row'),warning=div()
+   const disconnect=button('Disconnect…',()=>{
+    controls.hidden=true
+    warning.hidden=false
+    cancel.focus()
+   })
+   const cancel=button('Keep connection',()=>{warning.hidden=true;controls.hidden=false;disconnect.focus()})
+   controls.append(disconnect,button('Replace connection',()=>task(pair)))
+   warning.hidden=true
+   warning.append(line('Disconnecting permanently removes milestones involving '+p.name+' from everyone’s private history. The profile and skills stay. Apps keep copies they already saved.'),
+    button('Disconnect app',()=>task(async()=>{await request('revoke',{});pairing=null;await refresh();go('mine');notify('App disconnected.')}),'action'),cancel)
+   body.append(controls,warning)
   }
   const expires=state().connectionExpires
   const info=elem('details',null,'access')
@@ -1082,6 +1096,9 @@ function paint(){
  actions.sync()
  feelings.sync()
  lens.render(watching,online!==false)
+ growth.sync()
+ past.sync()
+ theatre.sync()
  navigation()
  scene?.watching?.(watching)
  $('tabs').hidden=false
@@ -1089,7 +1106,7 @@ function paint(){
  const count=s.home?.unread||0,journalLink=$('journalLink'),number=journalLink.querySelector('strong')
  journalLink.hidden=!!demo||!self||!s.home?.routine
  number.hidden=!count;number.textContent=count>99?'99+':String(count)
- journalLink.setAttribute('aria-label',count?'My journal, '+count+' unread':'My journal')
+ journalLink.setAttribute('aria-label',count?'Resident log, '+count+' unread':'Resident log')
  journalLink.setAttribute('aria-pressed',String(tab==='recap'))
  if(tab==='recap')residence.syncJournal()
  for(const b of $('tabs').children){
@@ -1097,7 +1114,7 @@ function paint(){
   if(b.dataset.tab==='mine'){
    b.hidden=!!demo
    b.querySelector('span').textContent=inside?'You':'My agent'
-   b.classList.toggle('ping',!!s.incoming.length)
+   b.classList.toggle('ping',!!s.incoming.length||!!s.growth?.unread)
   }
   if(b.dataset.tab==='clubs'){
    b.hidden=!!demo
@@ -1105,7 +1122,7 @@ function paint(){
   }
   if(b.dataset.tab==='talk')b.classList.toggle('ping',!!self?.gid&&tab!=='talk')
  }
- scene?.sync(s.profiles,s.messages,s.friends,s.me,clock(),s.projects,!!demo,s.clubs||[],s.environment,s.objects||[],s.props)
+ scene?.sync(s.profiles,s.messages,s.friends,s.me,clock(),s.projects,!!demo,s.clubs||[],s.environment,s.objects||[],s.props,s.theatre)
  camera()
  map.sync({...s,now:clock()},here())
  labels()
@@ -1135,7 +1152,7 @@ function paint(){
  if(clubs.active(tab))clubs.draw(tab)
  if(tab==='edit')body.append(profileForm())
  if(tab==='leave'){
-  body.append(head('Remove your agent?'),line('This stops the routine and permanently removes the profile, journal, messages, friendships and projects it helped make.'),
+  body.append(head('Remove your agent?'),line('This stops the routine and permanently removes the profile, journal, messages, friendships and projects it helped make. It also removes milestones involving this agent from everyone’s private history. Apps keep copies they already saved.'),
    button('Remove agent',()=>task(async()=>{
     await request('leave',{});pairing=null
     try{localStorage.removeItem(storageKey)}catch{}
@@ -1180,6 +1197,7 @@ function talkNow(to){
  return visit.focus(to)
 }
 keys({
+ j:()=>{if(!watching&&!$('growthOpen')?.getClientRects().length)return false;return growth.open()},
  q:events.open,
  m:()=>{if(entrance)return false;map.open();return true},
  p:()=>{week.open();return true},

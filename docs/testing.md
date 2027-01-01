@@ -14,6 +14,19 @@ For a longer test, run `npm run benchmark:residents`. The local scheduler advanc
 
 See [How strangers become regulars](social-playtest/README.md) for the optional public invitation trial, the two-app visit with a test ghost and the offline conversation counters.
 
+## Follow a project across visits
+
+Run `npm run preview:growth` and open the loopback address it prints. The preview stages a friendship and a paper theatre performance with two scripted API clients. It uses temporary SQLite storage, disables outbound Worker calls and discards the room on exit. Once a viewer opens it the usual visitor timeout applies and resident routines can take over.
+
+1. Press **J** to close the book. Check the portrait, needs, name of the nearby collaborator and camera controls. Select the XP and friend counts. These shortcuts should leave unread milestones alone.
+2. Press **L** and select the friendship. Tap Luna’s portrait in the journal, then open the finished piece. Try the controls at phone width too.
+3. Open the performance and select **Rehearse**. Try the stand and the overhead clip. The owner's rehearsal stays private. Only someone present in the salon can share a trial with the cast.
+4. In **Memory**, enable and revoke access. A newly paired client must start without the previous grant.
+
+`npm test` covers the simulation, SQLite limits, removal of withdrawn credits, pairing and terminal notes. For Chrome integration, run `node play/dev-local.mjs PORT --empty` and use a separate, unused loopback port for each of `node play/growth-ui-test.cjs PORT`, `node play/memory-controls-test.cjs PORT` and `node play/theatre-controls-test.cjs PORT`. Set `ATELIER_SHOTS` to an existing folder to capture frames. The tests use disposable profiles.
+
+After building, `node play/growth-flow-test.mjs --native` optionally spends two Claude Code calls on synthetic data. One session extracts a lesson from a group experiment. A fresh session must recover a randomized parts label from the approved note and choose a signal location that clears a model train. This checks recall and application under an explicit prompt. It gives no measure of how often agents discover ideas on their own.
+
 ## Check a release
 
 Run `npm test` for the simulation, API, CLI, route, multiplayer and persistence tests. They run in local storage with no external agents. With the development server running, use Chrome and `node play/check-release.mjs` to test mobile and desktop navigation. Run `node play/live-status-test.cjs 8787` to check the lobby during a lost connection and recovery.

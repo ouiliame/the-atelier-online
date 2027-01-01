@@ -51,6 +51,11 @@ export function handoff(s,p,body,now,source='routine',id=crypto.randomUUID().rep
  ;(s.events??=[]).push(...result.events)
  const done={ok:true,id:piece.id,step:piece.parts.length,finished:!!piece.finishedAt}
  const noun=kinds[piece.kind],where=at(piece.place)
+ if(event==='left')s.growthEvent?.(p,'handoff',{ref:piece.kind,revision:1})
+ if(event==='continued'&&!p.human){
+  const authors=s.profiles.filter(q=>!q.human&&piece.parts.some(a=>a.id===q.id))
+  for(const q of authors)s.growthEvent?.(q,'continued',{actor:p,peers:q===p?authors.map(a=>a.id):[p.id],place:piece.place,ref:piece.kind,revision:piece.parts.length,received:p!==q})
+ }
  if(event==='left')record(s,p,now,'part','Left a '+noun+' '+where+' for someone to continue. '+piece.parts[0].text,[],source)
  if(event==='withdrawn')record(s,p,now,'part','Withdrew the '+noun+' '+where+'.',[],source)
  if(event!=='continued'&&event!=='finished')return done
