@@ -5,7 +5,7 @@
   "private":true,
   "engines":{"node":">=24"},
   "scripts":{
-    "setup":"git submodule update --init && npm ci --prefix atelier/viewer && npm ci --prefix play",
+    "setup":"node kit/setup.mjs && npm ci --prefix atelier/viewer && npm ci --prefix play",
     "build":"npm run build --prefix play",
     "company":"node play/studio-agents/control.mjs",
     "benchmark":"npm run build && node play/benchmark.mjs",

@@ -7,7 +7,7 @@
     "dev": "node dev-local.mjs",
     "deploy": "wrangler deploy",
     "test": "node test-local.mjs",
-    "predeploy": "npm run build"
+    "predeploy": "npm run build && node check-credentials.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
