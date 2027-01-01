@@ -158,7 +158,8 @@ function gesture(g,t,dt,all,quiet,busy=false){
   const rock=sin(wave*(g.warm?10.4:11.6)),lift=g.warm?.1:.03
   const a=.5*g.turn,c=cos(a),s=sin(a)
   move(r,right,-.41*c-.05*rock+.15*s,shoulder+lift,.41*s*.6+.24*c,aim(-.1-.42*rock,1,.06,s,0,c),hi,desk)
-  if(g.warm&&!desk)move(r,left,.35,shoulder-.33,.29,aim(.55,-.05,.8,-.1,.9,.45),.85*hi,desk)
+  // A palm held half open. Fully upturned it wrings the wrist.
+  if(g.warm&&!desk)move(r,left,.35,shoulder-.33,.29,aim(.55,-.02,.8,-.74,.5,.42),.85*hi,desk)
  }
  if(heart>.01){
   move(r,right,.03,shoulder-.13,.185,aim(.93,.32,.1,0,-.1,-1),heart,desk)
@@ -383,7 +384,13 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   shown=incoming
   art.sync(projects,live,clubs,serverNow)
   activities.sync(live,projects,serverNow,replay)
-  crafted.sync(replay?[]:objects,environment?.lights?.on)
+  // Someone finished making something. People close by look up, and one waves.
+  for(const id of crafted.sync(replay?[]:objects,environment?.lights?.on)){
+   const maker=members.get(id)
+   if(maker)for(const [other,g] of members)if(close(g,maker)){
+    g.peer=id;g.look=time+.25+.35*(g.phase%1);maker.peer=other;maker.look=maker.wave=time+1.1
+   }
+  }
   ready=true
  }
  function eyes(id){
@@ -415,7 +422,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    if(g.p.place===location&&!g.walking)group.push(g)
   }
   activities.update(group,location,now,still.matches)
-  crafted.update(members)
+  crafted.update(members,dt)
   const elapsed=art.update(now,time)
   const printing=!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
   const shot=printing?'nozzle':place

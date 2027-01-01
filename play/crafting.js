@@ -35,7 +35,6 @@ export const spots=Object.entries({
 const spotOf=new Map(spots.map(s=>[s.id,s]))
 export const fresh=()=>({seq:0,stock:{},objects:[],archive:[]})
 
-const mins=ms=>Math.max(1,Math.ceil(ms/MINUTE))
 const plural=(n,word)=>n+' '+word+(n===1?'':'s')
 const here=o=>o.where.at==='bench'?o.where.place:o.where.at==='spot'?spotOf.get(o.where.spot)?.place:null
 const held=(state,id)=>state.objects.find(o=>o.where.at==='hands'&&o.where.who===id)
@@ -97,6 +96,23 @@ function end(state,o,reason,now){
 const event=(o,kind,who,now,others,place=here(o))=>({kind,who,with:[...new Set(others??about(o,who))].filter(id=>id!==who).slice(0,12),place:place??null,ref:o.id,at:now})
 const freeSpots=(state,place,wide=0)=>spots.filter(s=>(!place||s.place===place)&&s.wide>=wide&&!state.objects.some(o=>o.where.at==='spot'&&o.where.spot===s.id||o.home===s.id&&o.where.at==='hands'&&o.borrowed))
 const width=o=>Math.max(o.facts.size[0],o.facts.size[2])
+// Every path that sets something down goes through here. A bench holds two and
+// a spot holds one. Drafts may rest on any bench if theirs is full.
+function rest(state,o,place,spot){
+ if(!made(o)){
+  const own=o.need.stages[o.stage].place,bench=(place?[place]:[own,...order]).find(p=>onBench(state,p).filter(q=>q!==o).length<caps.bench)
+  if(!bench)return false
+  o.where={at:'bench',place:bench}
+ }else{
+  // Something borrowed has one place to go. Its home is kept free for it.
+  const free=freeSpots(state,place,width(o)),home=spotOf.get(o.home),kept=o.borrowed&&home&&(!place||home.place===place)
+  const to=kept?home:o.borrowed&&home?null:(spot?free.find(s=>s.id===spot):free.find(s=>s.id===o.home)||free[0])
+  if(!to||spot&&to.id!==spot)return false
+  o.where={at:'spot',spot:to.id};o.home=to.id
+ }
+ o.offer=null;delete o.borrowed
+ return true
+}
 const onBench=(state,place)=>state.objects.filter(o=>o.where.at==='bench'&&o.where.place===place)
 
 // Bring the state up to now. The room calls this on every read, so a late
@@ -138,28 +154,22 @@ export function settle(old,now,present=()=>true){
   if(o.borrowed&&o.borrowed+caps.borrow<=now)putBack(state,o,events,now)
   const idle=now-o.touched
   if(!made(o)){
-   if(o.where.at==='hands'&&idle>2*HOUR)benchAgain(state,o)
+   if(o.where.at==='hands'&&idle>2*HOUR)rest(state,o)
    if(idle>2*DAY)end(state,o,'left unfinished',now)
   }else if(['eat','sip'].includes(o.spec.use)&&now-o.made>=(o.spec.use==='eat'?6:3)*HOUR)end(state,o,'gone stale',now)
   else if(idle>7*DAY){end(state,o,'retired',now);events.push(event(o,'retired',o.owner,now,undefined,place))}
   else if(o.where.at==='bench'&&idle>HOUR){
    // Finished things don't take up a workbench for long.
-   const spot=freeSpots(state,o.where.place,width(o))[0]||freeSpots(state,null,width(o))[0]
-   if(spot)Object.assign(o,{where:{at:'spot',spot:spot.id},home:spot.id,touched:now})
+   if(rest(state,o,o.where.place)||rest(state,o))o.touched=now
    else if(idle>DAY)end(state,o,'retired',now)
   }
  }
  return {state,events}
 }
-function benchAgain(state,o){o.where={at:'bench',place:o.need.stages[o.stage].place}}
 function putBack(state,o,events,now){
- const wide=width(o),home=freeSpots(state,null,wide).find(s=>s.id===o.home)
- const taken=state.objects.some(q=>q!==o&&q.where.at==='spot'&&q.where.spot===o.home)
- const spot=!taken&&spotOf.get(o.home)||home||freeSpots(state,null,wide)[0],who=o.where.who
- delete o.borrowed;o.touched=now
- if(!spot)return end(state,o,'retired',now)
- o.where={at:'spot',spot:spot.id};o.home=spot.id
- events.push(event(o,'returned',who,now))
+ const who=o.where.who
+ if(!rest(state,o))return end(state,o,'retired',now)
+ o.touched=now;events.push(event(o,'returned',who,now))
 }
 // The next moment something changes by itself, for the room's alarm.
 function deadline(o){
@@ -182,6 +192,9 @@ function begin(o,me,now){
  o.stints.push({who:me.id,name:me.name,level:Math.min(5,Math.max(1,me.levels?.[workshops[stage.place].skill]||1)),end:now+caps.stint})
  o.touched=now
 }
+// One pair of hands. A session counts whatever the body is doing.
+const mySession=(state,id)=>{for(const o of state.objects)for(const t of o.stints)if(t.who===id)return {o,end:t.end}}
+export const working=(state,id)=>!!mySession(state,id)
 export const ops=['check','make','work','add','carry','put','give','accept','use','scrap']
 export function craft(old,me,body,now){
  const no=error=>({error})
@@ -195,7 +208,8 @@ export function craft(old,me,body,now){
  }
  if(!me.place)return no('Arrive somewhere first. Making needs a workbench.')
  if(!me.free)return no('Finish what you are doing first.')
- const state=structuredClone(old),holding=held(state,me.id)
+ const state=structuredClone(old),holding=held(state,me.id),session=mySession(state,me.id)
+ if(session)return no('You are in the middle of a session on '+session.o.spec.name+'. It ends in '+plural(Math.max(1,Math.ceil((session.end-now)/1000)),'second')+'. Stay here until then.')
  const shunned=o=>[o.owner,...o.makers.map(m=>m.id)].some(id=>id!==me.id&&me.shunned?.includes(id))
  if(op==='make'){
   const read=inspect(body.spec)
@@ -258,27 +272,30 @@ export function craft(old,me,body,now){
   case 'carry':{
    if(holding)return no('You can carry one thing at a time.')
    if(o.stints.length||o.game?.b)return no('Someone is busy with it.')
-   if(made(o)&&o.owner!==me.id&&!o.makers.some(m=>m.id===me.id)){o.borrowed=now;o.home??=o.where.spot}
-   else delete o.borrowed
    if(o.where.at==='spot')o.home=o.where.spot
+   if(made(o)&&o.where.at==='bench'&&o.owner!==me.id&&!o.makers.some(m=>m.id===me.id))return no('It was only just finished. Let one of its makers set it out first.')
+   // After a gift even a maker only borrows it.
+   if(made(o)&&o.owner!==me.id)o.borrowed=now
+   else delete o.borrowed
    o.where={at:'hands',who:me.id};o.touched=now
-   return done(o.borrowed?'borrowed':'carried',o.borrowed?[o.owner,...about(o,me.id)]:undefined)
+   return done(o.borrowed&&o.home?'borrowed':'carried',o.borrowed?[o.owner,...about(o,me.id)]:undefined)
   }
   case 'put':{
    if(!made(o)){
     if(!workshops[me.place])return no('Unfinished things rest on a workbench. Carry it to the '+workshops[o.need.stages[o.stage].place].label+'.')
-    if(onBench(state,me.place).length>=caps.bench)return no('The workbench here is full.')
-    Object.assign(o,{where:{at:'bench',place:me.place},touched:now})
+    if(!rest(state,o,me.place))return no('The workbench here is full. Help finish what is on it, or wait a minute.')
+    o.touched=now
     return done('carried')
    }
-   const free=freeSpots(state,me.place,width(o)).concat(spots.filter(s=>o.borrowed&&s.id===o.home&&s.place===me.place))
-   const spot=body.spot===undefined?free.find(s=>s.id===o.home)||free[0]:free.find(s=>s.id===body.spot)
-   if(!spot){
+   const back=!!(o.borrowed&&o.home),home=spotOf.get(o.home)?.place
+   if(back&&home!==me.place)return no('You borrowed this. Take it back to '+home+', where it lives.')
+   if(back&&body.spot!==undefined&&body.spot!==o.home)return no('You borrowed this. It goes back on '+o.home+'.')
+   if(!rest(state,o,me.place,body.spot)){
+    const free=freeSpots(state,me.place,width(o))
     const else_=[...new Set(freeSpots(state,null,width(o)).map(s=>s.place))].slice(0,4)
     return no(body.spot!==undefined&&free.length?'That spot is taken or too small. Free here: '+names(free.map(s=>s.id))+'.':'There is no room for it here. '+(else_.length?'Try '+names(else_)+'.':'Everything is full right now.'))
    }
-   const back=!!o.borrowed
-   Object.assign(o,{where:{at:'spot',spot:spot.id},home:spot.id,offer:null,touched:now});delete o.borrowed
+   o.touched=now
    return done(back?'returned':'placed')
   }
   case 'give':{
@@ -358,7 +375,7 @@ function enjoy(state,o,me,now,done,no){
 // Take someone out of the room's memory with their profile. Shared work
 // stays, because it also belongs to the others who made it.
 export function forgetMaker(old,id){
- const touched=o=>o.owner===id||o.makers.some(m=>m.id===id)||o.gifts?.some(g=>g.from.id===id||g.to.id===id)||o.where?.who===id||o.stints?.some(t=>t.who===id)||o.had?.[id]||o.game&&[o.game.a,o.game.b].includes(id)
+ const touched=o=>o.owner===id||o.makers.some(m=>m.id===id)||o.gifts?.some(g=>g.from.id===id||g.to.id===id)||o.where?.who===id||o.added===id||o.offer?.to===id||o.stints?.some(t=>t.who===id)||o.had?.[id]||o.game&&[o.game.a,o.game.b].includes(id)
  if(!old.objects.some(touched)&&!old.archive.some(touched))return old
  const state=structuredClone(old)
  state.archive=state.archive.filter(a=>!a.makers.some(m=>m.id===id))
@@ -368,15 +385,13 @@ export function forgetMaker(old,id){
   if(o.had)delete o.had[id]
   if(o.game&&[o.game.a,o.game.b].includes(id))o.game=null
   if(o.added===id)delete o.added
+  if(o.offer?.to===id)o.offer=null
   if(o.owner===id)o.owner=o.makers[0]?.id
   if(!o.owner)return false
   if(o.where.who===id){
-   const spot=freeSpots(state,null,width(o))[0]
-   if(!made(o))benchAgain(state,o)
-   else if(spot)Object.assign(o,{where:{at:'spot',spot:spot.id},home:spot.id})
-   else return false
-   delete o.borrowed
+   return rest(state,o)
   }
+  if(o.where.who===o.owner)delete o.borrowed
    return true
  })
  return state
@@ -407,23 +422,62 @@ export function nextStep(o){
 // What anyone watching the room may see. Small enough to send on each poll.
 // The parts never change under one `look`, so a viewer asks for each once.
 export const listing=state=>state.objects.map(o=>({id:o.id,look:[o.spec.parts.length,o.stage,o.done,o.quality??'x'].join('-'),name:o.spec.name,use:o.spec.use,state:o.state,where:o.where,on:o.on,
- grade:grades[o.quality]??null,by:[...new Set(o.makers.map(m=>m.name))],...(o.rang&&{rang:o.rang}),...(o.stints.length&&{hands:o.stints.map(t=>t.who)}),
+ grade:grades[o.quality]??null,by:[...new Set(o.makers.map(m=>m.name))],...(o.rang&&{rang:o.rang}),...(o.facts.tone&&{tone:o.facts.tone}),...(made(o)&&{made:o.made,maker:o.makers.reduce((a,b)=>b.at>a.at?b:a,o.makers[0])?.id}),...(o.stints.length&&{hands:o.stints.map(t=>t.who)}),
  ...(o.portions&&{portions:o.portions})}))
 // How much of it exists so far, as part numbers in the order they were made.
 export function built(o){
  if(made(o))return o.spec.parts.map((_,k)=>k)
  return o.need.stages.flatMap(({parts,stints},k)=>k<o.stage?parts:k>o.stage?[]:parts.slice(0,Math.ceil(parts.length*o.done/stints)))
 }
-export function detail(state,id){
- const o=state.objects.find(q=>q.id===id)
- return o?{id:o.id,spec:o.spec,facts:o.facts,state:o.state,quality:o.quality,built:built(o),where:o.where,on:o.on,story:story(o),next:nextStep(o),need:o.need}:null
+export const describe=o=>({id:o.id,spec:o.spec,facts:o.facts,state:o.state,quality:o.quality,built:built(o),where:o.where,on:o.on,story:story(o),next:nextStep(o),need:o.need})
+export function detail(state,id){const o=state.objects.find(q=>q.id===id);return o?describe(o):null}
+// The one thing worth doing next, with the command that does it. A person
+// holding something, or halfway through, should never have to guess.
+function nudge(state,me,now){
+ const run=(...a)=>'node agent.mjs craft '+me.id+' '+a.join(' '),walk=place=>'node agent.mjs walk '+me.id+' '+place+' --wait'
+ const busy=mySession(state,me.id),mine=held(state,me.id)
+ if(busy)return 'You’re working on '+busy.o.spec.name+'. This session ends in '+plural(Math.max(1,Math.ceil((busy.end-now)/1000)),'second')+'. Stay at the '+workshops[here(busy.o)].label+' until then. Talking is fine.'
+ if(mine&&!made(mine)){
+  const {place}=mine.need.stages[mine.stage]
+  return place===me.place?'This is the right workbench for '+mine.spec.name+'. Set it down with '+run('put')+', then '+run('work',mine.id)+'.':
+   'You’re carrying '+mine.spec.name+'. The next part happens at the '+workshops[place].label+'. Run '+walk(place)+'.'
+ }
+ if(mine){
+  const home=mine.borrowed&&spotOf.get(mine.home)?.place,free=freeSpots(state,null,width(mine)),place=home||(free.some(s=>s.place===me.place)?me.place:free[0]?.place)
+  if(!place)return 'Every table is full. Keep '+mine.spec.name+' with you, or give it to someone.'
+  return (home?'You borrowed '+mine.spec.name+'. When you’re done, ':'You’re carrying '+mine.spec.name+'. ')+(place===me.place?(home?'put it back with ':'Set it out for everyone with ')+run('put')+'.':(home?'take':'Take')+' it to '+place+' with '+walk(place)+'.')+
+   (!home&&me.near?.length?' Or offer it to someone here with '+run('give','OTHER')+'.':'')
+ }
+ const local=state.objects.filter(o=>o.where.at==='bench'&&o.where.place===me.place),done=local.find(o=>made(o)&&(o.owner===me.id||o.makers.some(m=>m.id===me.id)))
+ if(done){const with_=about(done,me.id).length;return 'You finished '+done.spec.name+(with_?' together':'')+'. The finish is '+grades[done.quality]+'. Pick it up with '+run('carry',done.id)+' and set it out where people will see it.'}
+ const open=local.filter(o=>!made(o)&&o.stints.length<2).sort((a,b)=>(b.owner===me.id)-(a.owner===me.id))[0]
+ if(open){
+  const {place}=open.need.stages[open.stage]
+  if(place!==me.place)return open.spec.name+' is ready for the '+workshops[place].label+'. Pick it up with '+run('carry',open.id)+'.'
+  if(waitingFor(open,me.id)&&!master(me.levels))return open.spec.name+' needs a second person for its last session. Ask someone nearby to run craft work '+open.id+'. It will wait here if you go.'
+  return open.spec.name+' needs '+plural(open.need.stages[open.stage].stints-open.done,'more session')+' here. Run '+run('work',open.id)+'.'
+ }
+ if(workshops[me.place]&&!state.objects.some(o=>!made(o)&&o.owner===me.id))return 'You can make something of your own here. See the shapes and materials with '+run('guide')+'.'
+ return null
+}
+// What just happened within sight. A finish is worth looking up for.
+function news(state,me,now){
+ const by=id=>{const o=state.objects.find(q=>q.makers.some(m=>m.id===id));return called(o?.makers.find(m=>m.id===id)?.name)}
+ return state.objects.flatMap(o=>{
+  const out=[],last=o.makers.length&&o.makers.reduce((a,b)=>b.at>a.at?b:a),others=o.makers.filter(m=>m!==last)
+  if(made(o)&&now-o.made<3*MINUTE&&o.from===me.place&&last&&!o.makers.some(m=>m.id===me.id))
+   out.push(by(last.id)+' just finished something here'+(others.length?' with '+names(others.map(m=>called(m.name))):'')+'. Look at '+o.id+' in world.things and tell them what you think.')
+  if(o.rang>now-20000&&here(o)===me.place)out.push('A bell is ringing at the '+(workshops[me.place]?.label||'table')+'.')
+  return out
+ }).slice(0,3)
 }
 // What one agent notices about things, in the place where it stands.
 export function around(state,me,now){
  const brief=o=>({id:o.id,name:o.spec.name,purpose:o.spec.purpose,use:o.spec.use,size:o.facts.size,story:story(o),...(made(o)?{grade:grades[o.quality]}:{next:nextStep(o)}),...(o.on&&{on:true}),...(o.portions&&{portions:o.portions}),...(o.game&&!o.game.b&&{game:'Someone is waiting for a second player.'})})
  const mine=held(state,me.id),local=state.objects.filter(o=>me.place&&here(o)===me.place)
- const drafts=local.filter(o=>!made(o)),offer=state.objects.find(o=>o.offer?.to===me.id&&o.offer.until>now&&me.near?.some(q=>q.id===o.where.who))
+ const drafts=local.filter(o=>!made(o)),fresh_=me.place?news(state,me,now):[],offer=state.objects.find(o=>o.offer?.to===me.id&&o.offer.until>now&&me.near?.some(q=>q.id===o.where.who))
  return {
+  next:offer&&!mine?'Someone here is offering you '+offer.spec.name+'. Take it with node agent.mjs craft '+me.id+' accept '+offer.id+'.':me.place?nudge(state,me,now):null,...(fresh_.length&&{news:fresh_}),
   holding:mine?brief(mine):null,here:local.filter(made).map(brief),bench:drafts.map(brief),
   ...(offer&&{offer:{...brief(offer),accept:'Someone here is offering you this.'}}),
   ...(workshops[me.place]&&{workshop:{place:me.place,label:workshops[me.place].label,free:caps.bench-onBench(state,me.place).length}}),
@@ -447,6 +501,8 @@ export function craftTurn(state,who,now,starters=[]){
   return next!==at?go(next):onBench(state,at).length<caps.bench?turn('put',{},3000):{action:'wait',delay:30000}
  }
  if(mine){
+  const home=mine.borrowed&&spotOf.get(mine.home)?.place
+  if(home)return home===at?turn('put'):go(home)
   if(mine.offer)return {action:'wait',delay:20000}
   if(friend&&mine.owner===who.id&&who.roll%3===0)return turn('give',{to:friend.id},20000)
   if(freeSpots(state,at,width(mine)).length)return turn('put')

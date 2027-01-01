@@ -15,8 +15,11 @@ const group=new Set(['project-finished','club-completed','continued','made','pri
 const agent=(s,id)=>s.profiles.find(p=>p.id===id&&!p.human)
 const tag=p=>p.historyTag??=crypto.randomUUID()
 
+// Earliest SF midnight accepted by the history calendar. This also rejects
+// Unix seconds accidentally supplied in place of milliseconds.
+const firstInstant=Date.parse('2000-01-01T08:00:00Z')
 export function record(s,kind,{who,with:others=[],place,ref}={},at=s.now){
- if(!Number.isSafeInteger(s.now)||!Array.isArray(s.profiles)||!types.has(kind)||!Number.isSafeInteger(at)||at>s.now||!Array.isArray(others))return false
+ if(!Number.isSafeInteger(s.now)||!Array.isArray(s.profiles)||!types.has(kind)||!Number.isSafeInteger(at)||at<firstInstant||at>s.now||!Array.isArray(others))return false
  const allowed=types.get(kind)
  const code=typeof ref==='string'&&allowed&&Object.hasOwn(allowed,ref)?ref:null
  const environment=allowed===weather||allowed===lights
@@ -52,7 +55,7 @@ export function record(s,kind,{who,with:others=[],place,ref}={},at=s.now){
 // It must never be counted as a departure. Ignore opaque IDs and text.
 export function recordPiece(s,event,piece){
  const kind=event.kind==='finished'?'project-finished':event.kind==='continued'?'continued':null
- return kind?record(s,kind,{who:event.who,with:event.with,place:event.place,ref:piece.kind}):false
+ return kind?record(s,kind,{who:event.who,with:event.with,place:event.place,ref:piece.kind},event.at):false
 }
 
 // Simulation modules can return typed facts without importing the store.
@@ -63,7 +66,7 @@ export function collect(s){
  for(const event of s.events){
   const piece=s.pieces?.find(p=>p.id===event.ref)
   if(piece)recordPiece(s,event,piece)
-  else if(craft.has(event.kind))record(s,event.kind,event)
+  else if(craft.has(event.kind))record(s,event.kind,event,event.at)
  }
  delete s.events
 }
@@ -101,7 +104,7 @@ function bulk(sql,statement,rows,width,suffix='',accept){
 export const due=(s,now)=>!!s[pending]?.length||s.historyDue<=now
 // Called inside the same storage.transactionSync as the room's KV writes.
 export function append(sql,s,now){
- const floor=rawFrom(dayAt(now))
+ const today=dayAt(now),floor=rawFrom(today)
  const sweep=s.historyDue<=now
  if(sweep)sql.exec('DELETE FROM world_events WHERE day < ?',floor)
  const totals=new Map(),details=[]
@@ -119,7 +122,8 @@ export function append(sql,s,now){
   })
  bulk(sql,'INSERT INTO world_days(day,kind,n,latest)',[...totals.values()],4,
   ' ON CONFLICT(day,kind) DO UPDATE SET n=n+excluded.n,latest=coalesce(excluded.latest,latest)')
- if(sweep||details.length&&!s.historyDue){
+ // A delayed alarm can insert an earlier day than the first one on file.
+ if(sweep||details.length&&(!s.historyDue||details.some(([day])=>day<today))){
   const [oldest]=sql.exec('SELECT min(day) AS day FROM world_events')
   s.historyDue=oldest?.day?sweepAt(oldest.day):undefined
  }

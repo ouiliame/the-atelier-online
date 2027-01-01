@@ -67,6 +67,7 @@ if(crafted){
  extra.forEach((id,i)=>made.push({...made[[5,3,6][i%3]],id:'x'+i,where:{at:'spot',spot:id}}))
  made.push({...made[1],id:'h1',where:{at:'hands',who:'d'}},{...made[4],id:'h2',where:{at:'hands',who:'a'}},{...made[6],id:'h3',where:{at:'hands',who:'h'}})
  views.island=[[23.48,3,-10.95],[23.48,.95,-10.9],70];views.longtable=[[23.26,3,-2.7],[23.26,.8,-2.6],80];views.teatop=[[45.9,1.9,-17.6],[45.9,.3,-17.55],60]
+ Object.assign(made[0],{state:'making',maker:'f'});views.finish=views.o1
  views.hold=[[23.4,1.45,-10.9],[24.2,1.25,-12.2],50];views.hold2=[[21,1.5,-16.9],[19.95,1.15,-16.1],56];views.hold3=[[29.9,1.2,-3.9],[28.5,.95,-3.4],46]
  views.table=[[19.9,1.75,-6.2],[24.9,.95,-1.8],50];views.salon=[[28.4,1.5,-4.6],[30.6,.6,-2.8],54]
  views.desks=[[17.8,1.6,-8.8],[14.6,.75,-10.6],50];views.solo=[[15,1.7,-9.2],[11,.8,-6.4],56]
@@ -149,7 +150,7 @@ window.bench={
  world:()=>sceneRoot,THREE:T,anchors,benches,
  // Put the cast to work, to see hands and props beside the furniture.
  busy(rows){for(const [i,[place,slot,id]] of rows.entries())Object.assign(people[i],{place,slot,activity:{id,start:Date.now()-4000,end:Date.now()+6e4}});sync()},
- async view(name){override=views[name]||name;await warm(12);frame();return stats([frame()])},
+ async view(name){override=views[name]||name;if(name==='finish'){made[0].state='finished';sync();await warm(20)}await warm(12);frame();return stats([frame()])},
  // One cold plate per view: what a cut or the first frame of a move costs.
  async still(){
   const rows=[]

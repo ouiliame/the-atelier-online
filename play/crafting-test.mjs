@@ -30,7 +30,7 @@ at('art',ada);no(ada,'make',{spec:block()},/Start at the print bench/);at('press
 no({...ada,free:false},'make',{spec:block()},/Finish what/);no({...ada,place:null},'make',{spec:block()},/Arrive/)
 const {id}=go(ada,'make',{spec:block()}).object
 assert.equal(shelf(state,now).filament,39);assert.equal(wake(state),now+caps.stint)
-assert.deepEqual(built(only()),[]);no(ada,'work',{id},/already working/);no(bo,'work',{id},/Others are finishing/);no(bo,'make',{spec:block('block')},/already has that name/)
+assert.deepEqual(built(only()),[]);no(ada,'work',{id},/middle of a session/);no(bo,'work',{id},/Others are finishing/);no(bo,'make',{spec:block('block')},/already has that name/)
 wait(caps.stint-1);assert.equal(only().state,'making');assert.deepEqual(wait(1).map(e=>e.kind),['made'])
 assert.deepEqual(events.map(e=>[e.kind,e.who,e.with,e.place,e.ref]),[['started','a1',[],'press',id],['made','a1',[],'press',id]])
 assert.equal(listing(state)[0].grade,'rough');assert.equal(story(only()),'Made by Ada.')
@@ -42,7 +42,7 @@ reset()
 const slab=k=>block('Slab '+k,{parts:[{shape:'box',size:[24,7.4,30],material:'teal'}]})
 go(ada,'make',{spec:slab(1)});assert.equal(shelf(state,now).filament,6);no(bo,'make',{spec:slab(2)},/shelf has 6 and this needs 34.*Come back in about 140 minutes/)
 now+=5*minute-1;assert.equal(shelf(state,now).filament,6);now+=1;assert.equal(shelf(state,now).filament,7);now+=30*hour;assert.equal(shelf(state,now).filament,stock.filament[0])
-no(ada,'make',{spec:block('Cube',{parts:[{shape:'box',size:[30,30,30],material:'teal'}]})},/unfinished/)
+at('tea',ada);wait(1);at('press',ada);no(ada,'make',{spec:block('Cube',{parts:[{shape:'box',size:[30,30,30],material:'teal'}]})},/unfinished/)
 no(bo,'make',{spec:block('Cube',{parts:[{shape:'box',size:[30,30,30],material:'teal'}]})},/full shelf holds 40/)
 
 // Together: three workshops, carried between them, and a second person to finish.
