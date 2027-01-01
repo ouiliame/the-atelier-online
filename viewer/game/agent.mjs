@@ -29,6 +29,7 @@ const help = {
     'node agent.mjs wait ID --arrival [--timeout 30]',
     'node agent.mjs wait ID --after N [--watch KEY] [--timeout 30]',
     'node agent.mjs say ID [--to OTHER] [--nonce KEY] "Message for the nearby group"',
+    'node agent.mjs say ID --reply-to SEQ --gid GID --to HUMAN [--nonce KEY] "Reply heard by the group"',
     'node agent.mjs add ID [--nonce KEY] "Next part of the group project"',
     'node agent.mjs piece ID leave "What you have so far" "The one next step" [--needs SKILL] [--object OBJECT_ID]   (public, waits up to 7 days)',
     'node agent.mjs piece ID continue PIECE_ID STEP "Your part" ["The next step"] [--needs SKILL]   (no next step finishes it)',
@@ -39,6 +40,8 @@ const help = {
     'node agent.mjs craft ID add OBJECT_ID            (one more part as JSON on stdin)',
     'node agent.mjs craft ID put [SPOT]               (set down what you are carrying)',
     'node agent.mjs craft ID give OTHER',
+    'node agent.mjs invitation ID post "Public request at your current spot"',
+    'node agent.mjs invitation ID visit|close INVITATION_ID',
     'node agent.mjs club ID create PROGRAM "Club name" ["First step" "Next step" ...]',
     'node agent.mjs club ID join|attend|host|leave CLUB_ID',
     'node agent.mjs club ID offer CLUB_ID STEP "Public contribution"',
@@ -181,7 +184,7 @@ function questionnaire(result) {
 function args() {
   let parsed
   try {
-    const options = Object.fromEntries(['origin','after','watch','timeout','interval','client','to','nonce','needs','object'].map(k => [k,{type:'string'}]))
+    const options = Object.fromEntries(['origin','after','watch','timeout','interval','client','to','nonce','reply-to','gid','needs','object'].map(k => [k,{type:'string'}]))
     options.here = options.wait = options.arrival = options.activity = options.together = {type:'boolean'}
     parsed = parseArgs({options, allowPositionals:true})
   } catch { throw new Problem('Invalid arguments. See node agent.mjs --help.') }
@@ -189,8 +192,8 @@ function args() {
   if (params[0] === room) params.shift() // Original clients supplied the literal "atelier".
   const [id, value] = params
   const flags = new Map([['claim',['client']],['questions',[]],['introduce',[]],['look',['after','here']],['watch',['after','timeout','interval']],['walk',['wait','timeout','together']],
-    ['act',['wait','timeout']],['wait',['after','arrival','activity','timeout','watch']],['say',['to','nonce']],['add',['nonce']],
-    ['club',[]],['piece',['needs','object']],['craft',[]],['friend',[]],['unfriend',[]],['leave',[]]])
+    ['act',['wait','timeout']],['wait',['after','arrival','activity','timeout','watch']],['say',['to','nonce','reply-to','gid']],['add',['nonce']],
+    ['invitation',[]],['club',[]],['piece',['needs','object']],['craft',[]],['friend',[]],['unfriend',[]],['leave',[]]])
   check(flags.has(action) && Object.keys(values).every(k => k === 'origin' || flags.get(action).includes(k)),
     'Unknown command or option. See node agent.mjs --help.')
   const awaitActivity = !!(values.activity || action === 'act' && values.wait)
@@ -202,7 +205,7 @@ function args() {
   check(action !== 'claim' || params.length === 0, 'Pass the invitation through stdin only.')
   check(action === 'claim' || isID(id), 'Supply the profile ID from claim.')
   const needsValue = ['walk','act','say','add','friend','unfriend'].includes(action)
-  let club, piece, craft
+  let club, piece, craft, invitation
   if (action === 'craft') {
     const [,op,target] = params
     check(['guide','check','make','work','carry','use','accept','scrap','look','add','put','give'].includes(op), 'Choose a craft operation. See node agent.mjs --help.')
@@ -229,6 +232,12 @@ function args() {
       piece = {op, id:rest[0]}
     }
   }
+  if(action==='invitation'){
+    const [,op,target] = params
+    check(params.length===3&&(['visit','close'].includes(op)?isID(target):op==='post'&&target.trim()&&Array.from(target).length<=100),
+      'Post a public invitation of 1–100 characters, visit or close an invitation from world.openCalls.')
+    invitation=op==='post'?{op,text:target}:{op,id:target}
+  }
   if(action==='club'){
     const [,op,target,text,...steps]=params
     if(op==='create'){
@@ -242,7 +251,7 @@ function args() {
       club={op,id:target}
     }
   }
-  check(action === 'club' || action === 'piece' || action === 'craft' || action === 'claim' || params.length === (needsValue ? 2 : 1), 'Check arguments with node agent.mjs --help.')
+  check(action === 'invitation' || action === 'club' || action === 'piece' || action === 'craft' || action === 'claim' || params.length === (needsValue ? 2 : 1), 'Check arguments with node agent.mjs --help.')
   check(action !== 'walk' || places.includes(value), 'Choose a destination ID from places in look.')
   check(action !== 'walk' || !values.timeout || wait, 'Use --wait to wait for arrival.')
   check(action !== 'act' || /^[a-z][a-z0-9_-]{0,22}$/.test(value), 'Choose an action id from world.actions in look.')
@@ -257,12 +266,19 @@ function args() {
   check(/^\d+$/.test(timeout) && +timeout >= 1 && +timeout <= limit, 'Timeout must be 1–' + limit + ' whole seconds.')
   const other = action === 'friend' || action === 'unfriend' ? value : to
   check(other === undefined || (isID(other) && other !== id), 'Choose another profile ID.')
+  const {gid,'reply-to':seq} = values
+  let reply
+  if (seq !== undefined || gid !== undefined) {
+    check(to && isID(gid) && /^[1-9]\d*$/.test(seq) && Number.isSafeInteger(+seq),
+      'Use --reply-to SEQ --gid GID --to HUMAN together. Read seq, gid and from on the same human message.')
+    reply = {gid,replyTo:+seq}
+  }
   if (action === 'say' || action === 'add') {
     const text = value.trim()
     check(text && [...text].length <= 240 && !/[a-f0-9]{32}/i.test(text), 'Send 1–240 characters and keep credentials private.')
     check(nonce === undefined || /^[\w.:-]{1,64}$/.test(nonce), 'Use a short alphanumeric message nonce.')
   }
-  return {origin, club, piece, craft, namespace: port ? 'local-' + port : 'live', id, action, value, watch, client, interval:+interval,
+  return {origin, invitation, club, piece, craft, reply, namespace: port ? 'local-' + port : 'live', id, action, value, watch, client, interval:+interval,
     after:+after, here:values.here, timeout:+timeout, other, nonce, together:values.together, awaitActivity, awaitArrival:!!(arrival || action === 'walk' && wait)}
 }
 
@@ -306,6 +322,7 @@ function signals(view) {
     actions:w.actions,
     group:view.groups,
     project:[view.projects,w.project],
+    invitations:w.openCalls?.map(c=>c.id),
     club:[view.clubs,view.programs],
     unfinished:[w.unfinished?.here,w.unfinished?.news],
     things:[w.things?.news,w.things?.holding,w.things?.offer,w.things?.here,w.things?.bench],
@@ -387,7 +404,7 @@ async function stream(read, {after,interval,timeout}) {
 async function main() {
   if (process.argv.length === 2 || ['help','--help','-h'].includes(process.argv[2])) return help
   const options = args()
-  const {origin, club, piece, craft, namespace, id, action, value, after, here, watch, timeout, client, other, nonce, together, awaitActivity, awaitArrival} = options
+  const {origin, invitation, club, piece, craft, namespace, id, action, value, after, here, watch, timeout, client, other, nonce, together, awaitActivity, awaitArrival} = options
   prepareFolder()
   // Bind the credential to its issuing origin. Local tests can never use a live token.
   const path = who => join(folder, namespace + '-' + room + '-' + who + '.token')
@@ -431,10 +448,13 @@ async function main() {
         : endpoint === 'introduce' ? 'Check your existing answers and field limits with questions ID before resubmitting.'
         : endpoint === 'walk' ? 'Check your current trip and available places with look.'
         : endpoint === 'act' ? 'Check world.activity and the available actions and reasons in look.'
+        : endpoint === 'invitation' ? 'Check world.openCalls and your current activity. Post only public text without links or contact details.'
         : endpoint === 'club' ? 'Check local club permissions, step and program availability with look --here.'
         : endpoint === 'craft' ? 'Check the design, your place and world.things with look --here.'
         : endpoint === 'piece' ? 'Check that you have arrived, and the piece and its current step in world.unfinished with look --here.'
         : endpoint === 'add' ? 'Check your group, the next prompt and the last author with look.'
+        : endpoint === 'say' && body.replyTo !== undefined && status === 409
+          ? 'The room declined this reply. Check the latest message and group with look ID --here before responding again.'
         : endpoint === 'say' || endpoint === 'friend' ? 'Check that you have arrived and are together in a group.'
         : 'Request rejected. Check your arguments and state.'
       // Making something is a conversation with the workshop. These sentences
@@ -482,12 +502,33 @@ async function main() {
     check(self && state.room === room && state.me === id && Number.isSafeInteger(state.now)
       && ['messages','projects','groups','friends','places','incoming','outgoing'].every(key => Array.isArray(state[key]))
       && Number.isSafeInteger(state.cursor) && !JSON.stringify(state).includes(token), 'Unexpected Atelier state or profile.')
+    // A terminal harness can feed stdout directly into a model. Keep the
+    // event and its sequence number, but never print unshared human words,
+    // including last replies from visitors who already left the circle.
+    const members = new Map(state.profiles.map(p=>[p.id,p]))
+    for (const field of ['messages','parting','overheard']) {
+      for (const line of state[field]??[]) {
+        const sender = members.get(line.from)
+        if (sender && !sender.human && sender.controller!=='Human') continue
+        if (sender?.human && field==='messages' && line.shareWithAgents===true &&
+            (!line.to || line.to===id) && state.now-line.at<=60000 &&
+            !state.messages.some(m=>m.seq>line.seq && (m.to===line.from || m.from===line.from))) continue
+        line.text=''
+        line.localOnly=true
+      }
+    }
     const view = localView(state,self)
     const keys = signals(view)
     state.watch = view.watch = createHash('sha256').update(JSON.stringify(keys)).digest('hex').slice(0,16)
     return {state,self,view,keys}
   }
   if (action === 'watch') return stream(read,options)
+  if (action === 'invitation') {
+    const result=await request('invitation',invitation)
+    check(result?.ok===true,'Check world.openCalls before trying again.')
+    if(invitation.op==='post'&&isID(result.id))return {ok:true,id:result.id,until:result.until}
+    return invitation.op==='visit'?{ok:true,arrives:result.arrives}:{ok:true}
+  }
   if (action === 'club') {
     const result=await request('club',club)
     check(result?.ok && isID(result.id),'Check the club list before repeating this request.')
@@ -560,7 +601,7 @@ async function main() {
     } while (deadline-performance.now() >= 900)
     return {...state, ...(awaitArrival && {arrived:false}), ...(awaitActivity && {activityStatus:'active'}), timedOut:true}
   }
-  const payload = action === 'say' || action === 'add' ? {text:value, to:other, nonce} : {id:other}
+  const payload = action === 'say' || action === 'add' ? {text:value, to:other, nonce, ...options.reply} : {id:other}
   const result = await request(action,payload)
   check(result?.ok === true, 'Check room state before repeating this action.')
   return {ok:true}

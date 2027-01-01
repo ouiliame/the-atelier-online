@@ -1,3 +1,4 @@
+import {graphicsMenu} from './graphics-menu.js'
 import {markAgent} from './agent-marks.js'
 // This entry point deliberately doesn't know how to pair, act or read a
 // member's account. Following changes the local lens, never the occupant.
@@ -246,8 +247,9 @@ export function startObserver(){
   if(performance.now()>=deadline)advance()
  },500)
  poll()
- openSocial($('studio'),{progress:p=>$('loading').textContent='Opening the Atelier, '+p+'%',anchor:tag}).then(s=>{
-  scene=s;sync();paint();deadline=performance.now()+interval
+ const graphics=graphicsMenu()
+ openSocial($('studio'),{graphics:graphics.profile,progress:p=>$('loading').textContent='Opening the Atelier, '+p+'%',anchor:tag}).then(s=>{
+  scene=s;graphics.attach(s);sync();paint();deadline=performance.now()+interval
   document.body.classList.add('loaded');mount.title('');$('loading').hidden=true
  }).catch(err=>{document.body.classList.add('flat');console.error(err);$('loading').textContent='3D view unavailable. Open the floor plan to watch.'})
 }

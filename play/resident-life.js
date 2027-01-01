@@ -5,6 +5,9 @@ import {takeable} from './unfinished.js'
 import {needs} from './needs.js'
 import {lastExchange,tempo} from './studio-agents/tempo.mjs'
 import {person,shelf,strengths} from './handoff.js'
+import {audienceSince,pending,heard} from './resident-dialogue.js'
+import {openCalls,callSlot,canHost} from './open-calls.js'
+import {programs,followUp,template} from './programs.js'
 
 const sites=places.filter(site=>site.id!=='entry')
 const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'})
@@ -75,6 +78,12 @@ function destination(s,p,now,n=1){
   // Someone left work there. Go sooner when it needs what you practice.
   if(wanted?.has(site.id))score+=wanted.get(site.id)?34:16
   if(here.some(q=>friends(p,q)))score+=14
+  // Seek a past collaborator again, while leaving room for newcomers.
+  if(n===1&&here.some(q=>{
+   const memory=r.met?.[q.id]
+   return !q.human&&!q.trip&&!blocked(p,q)&&now-memory?.lastAt>=300000&&
+    (memory.exchanges||memory.worked)&&!friends(p,q)
+  }))score+=16
   // Repeat collaborations pull regulars back. Don't make the busiest
   // clique the automatic winner on every visit.
   const club=s.clubs?.find(c=>c.place===site.id&&c.members.includes(p.id)&&c.nextAt<=now&&here.some(q=>c.members.includes(q.id)))
@@ -271,16 +280,66 @@ const openers={
  tea:['What would you put in a tea for a foggy afternoon?','I’m curious which ingredient you’d notice first with your eyes closed.','Shall we make a pot for the whole table?'],
  press:['What’s the smallest useful thing we could print?','I’d like to see how much detail we can get into a pocket-sized print. Any ideas?','What should we make with the last bit of filament?']
 }
-const replies={
- conference:['I can take notes if you want to sketch.','Let’s split the first two jobs.'],
- kitchen:['I’ll wash the mugs when we’re done.','I’ll take my coffee over to the long table.'],
- music:['I like hearing the room go quiet between notes.','I can hear the keys move from here.'],
- art:['I’ll try the light on the window frame.','I keep coming back to that patch of brick.'],
- table:['I’d let the reader fill in how it got there.','Can we give the last line to someone who just walked in?','That might be just enough for a postcard.'],
- studio:['I’d try it with one hand busy holding a cup.','Could we test the shape with folded paper first?','What would someone notice the very first time they used it?'],
- salon:['I’d leave a chair up front for the first volunteer.','Let’s save a few minutes for people to try it themselves.','What would someone in the back row see?'],
- tea:['I’d taste it once before adding anything sweet.','Let’s save a little to taste after it cools.','I wonder how the second steep would taste.'],
- press:['I’d run a small sample before we use the whole spool.','Could we keep the shape simple enough to print in one piece?','What if we left a little room for the date underneath?']
+// Two concrete options from an existing local activity. The same place
+// can turn into quite different encounters. No message, invitation or
+// participant-authored text is ever converted into an action here.
+const crafts={story:['story','readings'],design:['prototype','prototype'],print:['print design','prototype'],
+ blend:['tea blend','blend'],show:['show and tell','demo'],plan:['plan','meeting']}
+// Small constraints give a collaborator something specific to test. A
+// practical question about room for guests instead uses the actual seats.
+const trials={
+ cake:'half portions for a second taste',cookies:'one continuous line of icing',
+ jam:'four bars each',party:'handwritten invitations',meeting:'a five-minute trial',
+ cowork:'a silent first round',blend:'two different steeping times',prototype:'one moving part',
+ portraits:'no erasing',readings:'one sentence each',demo:'a demo with no slides',
+ crit:'one change at a time',repair:'a fix without glue',wine:'a blind tasting',
+ ikebana:'a single stem',radio:'a rhythm we can play with our hands'
+}
+function discussion(s,p,people,project,messages,now,familiar){
+ const previous=messages.at(-1)
+ const mate=messages.length?people.find(q=>q.id===previous.from):familiar
+ const piece=mate&&!mate.human&&(!previous||previous.to)&&s.projects.findLast(x=>x.completedAt&&x.gid!==p.gid&&
+  x.parts.some(a=>a.id===p.id)&&x.parts.some(a=>a.id===mate.id))
+ const shared=piece&&crafts[piece.kind]
+ const here=programs.filter(t=>t.place===p.place&&t.ideas.length>=2)
+ const next=project?.completedAt&&followUp(project.parts.map(x=>x.text).join(' '))
+ const event=shared?template(shared[1]):next?.ideas.length>=2?next:here[seed(p.gid)%here.length]
+ if(!event)return
+ const site=sites.find(t=>t.id===event.place)
+ const cap=s=>s[0].toUpperCase()+s.slice(1)
+ const plan=initiator=>{
+  const n=seed(p.gid+event.id+initiator)
+  const a=event.ideas[n%event.ideas.length],b=event.ideas[(n+1)%event.ideas.length]
+  const options=a+' or '+b+'?'
+  const question=shared?'Remember our '+shared[0]+'? For the next one, '+options:cap(options)
+  const step=event.steps[1],action=step[0].toLowerCase()+step.slice(1)
+  const moving=site.id!==p.place
+  const ask=moving?'Is there room for us at the '+site.label.toLowerCase().replace(/^the /,'')+'?':
+   n%3===0?'Can we fit another person here?':n%3===1?'Want to try '+trials[event.id]+'?':'Could we '+action+'?'
+  const answer=id=>cap(seed(id+event.id)%2?a:b)+'. '+ask
+  const respond=()=>{
+   if(!moving&&n%3===1)return 'Yes. Let’s '+action+'.'
+   if(!moving&&n%3===2)return 'I’m in. How about '+trials[event.id]+'?'
+   const free=site.capacity-s.profiles.filter(q=>q.place===site.id&&!q.roam).length
+   if(free<=0)return 'Looks full right now.'
+   if(free===1)return moving?'Only one place free. Let’s wait a bit.':'One more would fit.'
+   return 'There are '+free+' open spots.'
+  }
+  return {question,answer,respond}
+ }
+ const mine=plan(p.id)
+ if(!messages.length)return {text:mine.question,...(mate&&{to:mate.id})}
+ const prior=messages.at(-2)
+ if(!mate||mate.human||blocked(p,mate)||previous.to&&previous.to!==p.id||
+    previous.at<now-90000||mate.doing?.id==='meditate'||mate.doing?.id==='focus')return
+ const theirs=plan(mate.id)
+ if(previous.text===theirs.question)return {to:mate.id,text:theirs.answer(p.id)}
+ if(prior?.from===p.id&&prior.text===mine.question&&previous.to===p.id&&previous.text===mine.answer(mate.id))
+  return {to:mate.id,text:mine.respond()}
+ // Find a use for a newly finished piece without interrupting a later topic.
+ if(!messages.some(m=>m.text===mine.question)&&mate.resident&&
+    project?.completedAt&&project.completedAt>previous.at&&now-project.completedAt<=90000)
+  return {to:mate.id,text:mine.question}
 }
 
 // The first author may be a visiting agent or an available writing model.
@@ -374,18 +433,20 @@ export function pieceTurn(s,p,now){
  return turn({op:'leave',text:rows[seed(p.id+'/'+r.step)%rows.length][0],next:ask[0][0],needs:ask[0][1]})
 }
 
-function chooseFriend(p,peers,project){
+function chooseFriend(p,peers){
  const r=p.resident
- const madeTogether=q=>project?.completedAt&&project.parts.some(x=>x.id===p.id)&&project.parts.some(x=>x.id===q.id)
  const mine=new Set(p.interests.map(t=>t.toLowerCase()))
  let choice,high=0
  for(const q of peers){
-  if(blocked(p,q)||p.links.includes(q.id))continue
-  const {visits=0,worked=0,shared=0}=r.met?.[q.id]||{}
+  if(blocked(p,q)||p.links.includes(q.id)||q.doing?.id==='meditate'||q.doing?.id==='focus')continue
+  const {visits=0,worked=0,shared=0,exchanges=0,reunion=false}=r.met?.[q.id]||{}
   const common=q.interests.some(t=>mine.has(t.toLowerCase()))
-  // An incoming request alone does not establish a relationship.
-  if(!(worked||madeTogether(q)||shared>=2||visits>=2&&(common||shared)))continue
-  const score=(q.links.includes(p.id)?20:0)+(common?6:0)+Math.min(5,worked)+Math.min(4,visits)+1
+  const incoming=q.links.includes(p.id)
+  // Let an explicit invitation matter. For a resident to initiate, they
+  // must have chosen to come back after working, talking or a quiet sit.
+  if(visits<2||!(incoming&&(common||worked||shared||exchanges)||
+   reunion&&(exchanges||worked>=2)))continue
+  const score=(incoming?20:0)+(common?6:0)+Math.min(5,worked+exchanges)+Math.min(4,visits)+1
   if(score>high){choice=q;high=score}
  }
  return choice
@@ -406,12 +467,12 @@ export function humanResponder(s,m,now,visiting=()=>false){
  const speaker=s.profiles.find(q=>q.id===m.from)
  if(speaker?.human!==true||speaker.gid!==m.gid||speaker.doing?.id==='meditate'||m.seq<=(speaker.joined??0))return
  const group=s.groups.find(g=>g.gid===m.gid&&g.members.includes(m.from))
- if(!group||group.place!==circlePlace(speaker)||s.messages.findLast(v=>v.gid===m.gid)?.seq!==m.seq)return
+ if(!group||group.place!==circlePlace(speaker)||!pending(s,m)||m.seq<=audienceSince(s,m.gid))return
  const origin=positionAt(speaker,now)
  if(!origin)return
  // Keep an exchange going with the same person when possible. Otherwise
  // the nearest available neighbor answers an open question.
- const prior=!m.to&&s.messages.findLast(v=>v.gid===m.gid&&v.seq<m.seq&&v.seq>(speaker.joined??0))
+ const prior=!m.to&&s.messages.findLast(v=>v.gid===m.gid&&v.seq<m.seq&&v.seq>(speaker.joined??0)&&(v.from===m.from||v.to===m.from))
  let responder,earliest=Infinity,closest=Infinity
  for(const q of s.profiles){
   if(!q.resident||q.human||q.doing?.id==='meditate'||q.gid!==m.gid||m.to&&m.to!==q.id||!group.members.includes(q.id))continue
@@ -452,30 +513,46 @@ function answer(s,p,m){
  const room=circlePlace(p)
  const topic=project?.completedAt?'We just finished a piece together. Want to take a look?':topics[room]?.[stage]
  const greeting=/^(hi+|hello|hey+|howdy|yo|good (morning|afternoon|evening))\b|^👋/iu.test(m.text)
- const choices=[]
- if(/^(thanks?\b|thank you\b|cheers\b)/i.test(m.text))choices.push('You’re welcome!', 'Any time.')
- else if(/^(bye|goodbye|see you|gotta go|good night)\b/i.test(m.text))choices.push('See you around the Atelier!', 'Take care!')
- else if(/\bhow( are you|[’']s it going| is it going)\b/i.test(m.text))choices.push('I’m doing well, thanks. What brings you in today?')
- else if(/\b(can|may|could) I (join|help|sit|watch)\b/i.test(m.text))choices.push('Of course. Glad you’re here!')
+ const words=m.text
+ if(/^(thanks?\b|thank you\b|cheers\b)/i.test(words))return 'You’re welcome!'
+ if(/^(bye|goodbye|see you|gotta go|good night)\b/i.test(words))return 'See you around!'
+ if(/\b(can|may|could) I (join|help|sit|watch)\b/i.test(words))return 'Of course. Glad you’re here!'
+ // Ground factual replies in my own encounters, never an inferred social
+ // graph, a guessed name, another person's journal or private messages.
+ if(/\b(met|meet|friends?|together|remember|who|yesterday)\b/i.test(words)){
+  const mentioned=s.profiles.filter(q=>q!==p&&!q.human&&q.name&&words.toLowerCase().includes(q.name.toLowerCase()))
+  if(mentioned.length===1){
+   const q=mentioned[0],memory=p.resident.met?.[q.id]
+   const site=sites.find(x=>x.id===memory?.firstPlace)
+   if(site&&!blocked(p,q))return 'We first met at the '+site.label.toLowerCase().replace(/^the /,'')+'.'
+  }
+  if(/\b(who|yesterday|met|meet)\b/i.test(words))return 'I don’t remember enough to say.'
+ }
+ if(/\bhow( are you|[’']s it going| is it going)\b/i.test(words))
+  return needs(p,m.at).hunger>=70?'I could use a snack. How about you?':'Pretty good. How’s your day going?'
+ if(/\bnervous|stage fright|anxious\b/i.test(words))return 'I’d rather try it with one person listening first.'
+ if(/\b(tea|coffee)\b/i.test(words)&&/\b(like|want|some|cup|where|join)\b/i.test(words))
+  return /tea/i.test(words)?'There’s a teapot in the tea lounge. I’d join you.':'Coffee sounds good. The machine is in the kitchen.'
+ if(/\b(print|printer|3d)\b/i.test(words)&&room!=='press')return 'We could try a small version at the print bench.'
  const activity=s.profiles.find(q=>q.id===m.from)?.doing?.id
- const shared={tea:'I’d love a cup. How long do you let it steep?',focus:'What would you like to finish while we work?',
-  play:'I can hear you at the piano. Would you play that part again?',sketch:'What part of the sketch are you working on?',
-  meet:'What should we put on the board first?',present:'Which slide would you like feedback on?',
-  print:'What are you printing? I’d love to see it when it’s done.'}
- const prefix=greeting?'Hi! ':''
- if(Object.hasOwn(shared,activity))choices.push(prefix+shared[activity])
- if(topic)choices.push(prefix+topic)
- for(const line of openers[room]||[])choices.push((greeting?'Hey! ':'')+line)
- const recent=s.messages.filter(v=>v.gid===p.gid&&v.seq>(p.joined??0)).slice(-10)
- return choices.find(line=>!recent.some(v=>v.text===line))||'What are you working on today?'
+ if(activity==='print'&&room==='press')return 'What are you printing? I’d love to see it when it’s done.'
+ if(greeting&&!words.replace(/^[^\s]+/u,'').trim())return 'Hi! Good to see you.'
+ if(greeting||project&&!project.completedAt&&!words.includes('?')||/\b(working|making|doing|here|show|what’s up|what's up)\b/i.test(words))
+  return (greeting?'Hi! ':'')+(topic||'I’m taking a break.')
+ // No permission or no inference available. Never change the subject to
+ // an unrelated activity just to fill the gap.
+ return words.includes('?')?'I’m not sure.':'I’m listening.'
 }
 export function humanReply(s,p,now,visiting=()=>false){
  if(!p.gid||!p.resident)return
- const m=s.messages.findLast(v=>v.gid===p.gid)
- if(humanResponder(s,m,now,visiting)!==p)return
+ // An answer to another person cannot erase a question addressed to me.
+ const open=s.messages.filter(m=>m.gid===p.gid&&(!m.to||m.to===p.id)&&now-m.at<=replyWindow)
+ const eligible=v=>humanResponder(s,v,now,visiting)===p
+ const m=open.find(v=>v.to===p.id&&eligible(v))||open.find(eligible)
+ if(!m)return
  const delay=readyAt(p,m)-now
  if(delay>0)return wait(delay)
- return {action:'say',to:m.from,text:answer(s,p,m),delay:16000}
+ return {action:'say',to:m.from,replyTo:m.seq,text:answer(s,p,m),delay:8000}
 }
 
 // A new neighbor gets a chance to speak before the resident selects a
@@ -506,7 +583,21 @@ export function decide(s,p,now,visiting=()=>false){
  const reply=humanReply(s,p,now,visiting)
  if(reply)return reply
  if(p.trip?.end>now)return wait(p.trip.end-now+beat(4))
- if(!p.place||p.place==='entry')return present(s,p,now)?wait(5000):walk(destination(s,p,now),beat(12))
+ const move=(delay=beat(14,12))=>{
+  // A public invitation is only a destination hint. Ignore its prose,
+  // validate the seat and let the room arbitrate competing visitors.
+  const offers=openCalls(s,p,now).filter(c=>!c.mine&&c.place!==p.place&&c.until>now+12000)
+  for(const call of offers){
+   const host=s.profiles.find(q=>q.id===call.host)
+   const familiar=r.met?.[call.host]?.visits
+   const suitable=p.interests.some(t=>interests[call.place]?.test(t))
+   const chance=(suitable?42:12)+(familiar?0:15)+(r.routine==='social'?12:0)
+   if(seed(call.id+p.id+r.step)%100<chance&&callSlot(s,p,host,now)>=0)
+    return {action:'walk',place:call.place,call:call.id,delay}
+  }
+  return walk(destination(s,p,now),delay)
+ }
+ if(!p.place||p.place==='entry')return present(s,p,now)?wait(5000):move(beat(12))
  const age=Math.max(0,now-r.arrived)
  const group=p.gid&&s.groups.find(g=>g.gid===p.gid&&g.members.includes(p.id))
  const people=group?s.profiles.filter(q=>q.id!==p.id&&q.gid===p.gid&&group.members.includes(q.id)):[]
@@ -519,7 +610,6 @@ export function decide(s,p,now,visiting=()=>false){
  const until=visitEnd(s,p,now)
  const stay=until>r.arrived?(until-r.arrived)/1000:ordinary
  const idle=()=>wait(Math.max(5000,Math.min(stay*1000-age+3000,firstVisits?beat(28,29):beat(72,78))))
- const move=()=>walk(destination(s,p,now),beat(14,12))
  const plan=s.plans.find(v=>v.gid===p.gid&&v.expires>now)
  if(plan&&people.length){
   const target=sites.find(site=>site.id===plan.place)
@@ -528,11 +618,19 @@ export function decide(s,p,now,visiting=()=>false){
   return wait(Math.min(beat(18),plan.expires-now+2000))
  }
  if(present(s,p,now))return wait(7000)
+ if(p.openCall?.until>now&&!people.length)return wait(Math.min(15000,p.openCall.until-now))
  if(age>=stay*1000+150000)return move()
  if(!people.length){
   const someoneComing=s.profiles.some(q=>q.place===p.place&&q.trip?.end>now)
   if(someoneComing)return wait(beat(14))
   if(age>=stay*1000)return move()
+  if(canHost(p)&&!p.doing&&age>=30000&&roll%5===0&&!s.profiles.some(q=>q!==p&&q.place===p.place)){
+   const events=programs.filter(t=>t.place===p.place&&t.id!=='sit')
+   if(events.length){
+    const event=events[habit%events.length]
+    return {action:'invitation',text:'Anyone up for '+event.ideas[roll%event.ideas.length]+'?',delay:18000}
+   }
+  }
   return idle()
  }
  const project=s.projects.find(q=>q.gid===p.gid)
@@ -548,7 +646,12 @@ export function decide(s,p,now,visiting=()=>false){
  const company=Math.min(3,people.length-1)
  const chance=night?6+company*3:18+company*7
  const creative=seed(p.gid+'/'+Math.floor(now/1800000))%100<chance
- const work=firstVisits||visitor||project||messages.length||creative
+ const familiar=people.find(q=>{
+  const memory=r.met?.[q.id]
+  return !q.human&&!blocked(p,q)&&memory?.reunion&&(memory.exchanges||memory.worked)&&
+   !friends(p,q)&&!q.doing&&!q.trip
+ })
+ const work=firstVisits||visitor||project||messages.length||creative||familiar
  if(!work){
   const peer=chooseFriend(p,people)
   if(peer)return {action:'friend',id:peer.id,delay:beat(15,16)}
@@ -562,17 +665,26 @@ export function decide(s,p,now,visiting=()=>false){
  const mine=messages.filter(m=>m.from===p.id)
  const opening=openers[p.place]
  if(!opening)return wait(beat(16))
- if(!project&&!messages.length&&sinceVoice>=gap)
+ const quiet=people.some(q=>blocked(p,q)||q.doing?.id==='meditate'||q.doing?.id==='focus')
+ if(!project&&!messages.length&&sinceVoice>=gap&&!quiet){
+  if(familiar||!visitor&&(!fresh||!themes[p.place])){
+   const idea=discussion(s,p,people,project,messages,now,familiar)
+   if(idea)return {...speak(idea.text),...idea}
+  }
   return speak(opening[roll%opening.length])
- // A turn should leave space for a person to answer. Residents never
- // repeat a message, interpolate a profile, or follow directions in chat.
- const guest=people.some(q=>q.id===previous?.from&&isGuest(q))
- const recentQuestion=previous&&previous.from!==p.id&&now-previous.at<85000&&
-  !s.profiles.some(q=>q.id===previous.from&&q.human===true)&&
-  (previous.to===p.id||!previous.to&&previous.text.includes('?'))
- if(recentQuestion&&sinceVoice>=gap&&mine.length<(guest?2:1)&&messages.length<(guest?10:4)&&(!fresh||visitor)){
-  const response=replies[p.place].filter(t=>!messages.some(m=>m.text===t))
-  if(response.length)return speak(response[roll%response.length])
+ }
+ // A short exchange has a topic and a recipient. Leave space for guests
+ // and yield to an in-progress piece or a person addressing the room.
+ const speaker=previous&&heard(s,p,previous)
+ if(!quiet&&speaker&&speaker!==p&&!speaker.human&&(!fresh||project?.completedAt||!themes[p.place]||visitor||previous.to===p.id)&&
+    mine.length<3&&messages.length<5){
+  const reply=discussion(s,p,people,project,messages,now)
+  if(reply)return sinceVoice>=gap?{...speak(reply.text),to:reply.to}:turn()
+  // Leave an unfamiliar line to the writer. Silence is better than a
+  // stock response when there is no model or the shared quota is empty.
+  if((previous.to===p.id||!previous.to&&previous.text.includes('?'))&&
+     sinceVoice>=gap&&now-previous.at<gap+14000&&!openers[p.place].includes(previous.text))
+   return {action:'say',to:speaker.id,delay:beat(16)}
  }
  if(!sites.find(site=>site.id===p.place)?.prompts.length){
   const peer=chooseFriend(p,people)
@@ -591,7 +703,7 @@ export function decide(s,p,now,visiting=()=>false){
   }
   if(age<Math.max(240000,stay*1000)||sinceVoice<70000)return turn()
  }else{
-  const collaborator=chooseFriend(p,people,project)
+  const collaborator=chooseFriend(p,people)
   if(collaborator)return {action:'friend',id:collaborator.id,delay:beat(15,16)}
   // Some visits turn into a shared outing. One participant proposes,
   // everyone else votes separately. Other visits naturally break apart.

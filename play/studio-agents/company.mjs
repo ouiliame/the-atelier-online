@@ -1,22 +1,14 @@
 // Each visitor starts with a different reason to come. They share a calendar,
 // never a view of each other's private observations or decisions.
-import {cue,safe} from './conversation.mjs'
+import {cue,safe,screened} from './conversation.mjs'
 export {cue,safe}
 import {template} from '../programs.js'
 import {tempo,lastExchange} from './tempo.mjs'
 import {workshop,workshopDestination} from './workshop.mjs'
-export const company=[
- ['Jun','art','ikebana','I bend wire into tiny armatures for the flowers other people throw out.','Ikebana','Wire sculpture'],
- ['Sylvie','art','ikebana','I throw lopsided pots. I want to hear what happens if you ring one.','Ceramics','Field recording'],
- ['Kit','music','jam','I play piano by ear. I collect the incidental rhythms of the kitchen.','Jazz','Foley'],
- ['Orla','music','jam','I build wind chimes and leave generous spaces between notes.','Found sound','Improvisation'],
- ['Bea','kitchen','cookies','I draw San Francisco buildings in icing. My day job is printmaking.','Printmaking','Baking'],
- ['Ravi','kitchen','cookies','I grow citrus. I like trying unfamiliar ingredients in familiar desserts.','Gardening','Pastry'],
- ['Nico','press','prototype','I make lights from translucent plastic and dream up odd games for two.','3D printing','Tabletop games'],
- ['Uma','press','prototype','I build foldable props for puppet shows and test other people’s contraptions.','Paper engineering','Theater'],
- ['Inez','table','wine','I illustrate tasting notes as tiny comics. I love a surprising pairing.','Wine','Comics'],
- ['Otis','table','wine','I bind little books about smells and the places they take people.','Bookbinding','Food writing']
-].map(([name,home,interest,styleNote,...interests],index)=>({name,home,interest,styleNote,interests,index,style:[3,1,6,0,5,4,2,7,1,3][index]}))
+import {known,peerName} from './cast.mjs'
+export {company} from './cast.mjs'
+import {reunion,scene} from './encounters.mjs'
+import {invitationOptions} from './invitations.mjs'
 
 // Pairs split and cross paths. A suggestion is just a destination. Occupancy,
 // invitations, work in progress and each visitor's own plans take priority.
@@ -38,7 +30,6 @@ export function readyToMove(s,card,m){
  const pause=peers.length?(friend?210000:150000):90000
  return now>=Math.max(end,m.since+pause)
 }
-const known=(s,card,id)=>card.fellows.has(id)&&s.profiles.some(p=>p.id===id&&!p.human)
 const current=(s,card)=>s.nearby.filter(id=>known(s,card,id))
 const one=(list,index)=>list.length?list[Math.abs(index)%list.length]:null
 export function destinations(s,card,m){
@@ -61,11 +52,10 @@ export function destinations(s,card,m){
   needs.creative<35?one(['art','music','press'],card.index+phase):
   needs.productive<35?one(['table','studio','conference'],card.index+phase):null):null
  const returning=homeEvent&&phase%2===0?homeEvent.place:null
- return [...new Set([workshopDestination(s,card),!phase&&card.home,show,returning,m.next,preferred,
+ return [...new Set([workshopDestination(s,card),!phase&&card.home,show,returning,reunion(s,card,m,space),m.next,preferred,
   phase%3===2&&one(events,card.index+phase),one(meet.filter(id=>s.profiles.filter(p=>p.online&&p.place===id).length===1),card.index),
   hobby,one(popular,card.index+phase),...space].filter(x=>space.includes(x)))]
 }
-function peerName(s,card,id){return known(s,card,id)?company.find(p=>p.index===card.fellows.get(id))?.name:null}
 export function local(s,card,m){
  const me=self(s),here=me.place,club=attending(s),kind=club&&template(club.activity),companions=current(s,card)
  const others=companions.map(id=>peerName(s,card,id)).filter(Boolean)
@@ -97,6 +87,7 @@ export function local(s,card,m){
   hosting.filter(c=>c.activity!==pick).forEach(host)
   if(members.length<8)open.filter(t=>t.id!==pick).slice(0,1).forEach(found)
   for(const c of s.clubs.filter(c=>c.canJoin&&!c.live&&card.fellows.has(c.founder)&&c.nextAt<=s.now))add('Join '+template(c.activity)?.title,'club',{op:'join',id:c.id})
+  if(!craft.length&&!move)choices.push(...invitationOptions(s,card,m))
   const seen=new Set(m.activities||[])
   for(const a of s.world.actions.filter(a=>a.available).sort((a,b)=>Number(seen.has(a.id))-Number(seen.has(b.id))))add(a.label,'act',{action:a.id})
  }
@@ -105,21 +96,21 @@ export function local(s,card,m){
  const next=destinations(s,card,m)
  // Direct replies have a separate, speech-only context. Never feed a
  // visitor reply into ambient actions, project text, or persisted ideas.
- const visitor=cue(s,card,m.answered)
+ const visitor=cue(s,card,m.answered,m.skipped)
  const bars=s.world.needs
  const needs=bars&&{social:bars.social,productive:bars.productive,creative:bars.creative,hunger:bars.hunger}
- const view={needs,invitation:visitor?.invitation,place:here,nearby:others,otherListeners:s.world.neighbors.filter(x=>!card.fellows.has(x.id)&&x.listening).length,
+ const view={needs,facts:scene(s,card),place:here,nearby:others,otherListeners:s.world.neighbors.filter(x=>!card.fellows.has(x.id)&&x.listening).length,
   conversation:fromOurs(s.messages.filter(x=>!x.to||x.to===s.me||x.from===s.me&&known(s,card,x.to))),
   gathering:kind?{activity:kind.title,step:(known(s,card,club.founder)&&safe(club.steps[club.step],64))||kind.steps[club.step],contributions:fromOurs(club.notes)}:null,
   project:canWrite?{prompt:canWrite,contributions:fromOurs(project?.parts)}:null,
-  previous:m.memory,options:choices.map(o=>o.label),destinations:next.slice(0,5)}
+  canAsk:choices.some(x=>x.route==='invitation'&&x.body.op==='post'),previous:m.memory,options:choices.map(o=>o.label),destinations:next.slice(0,5)}
  return {choices,view,visitor,next,club,hearing,quiet,canWrite,companions,move}
 }
 export function parse(text){
  const v=JSON.parse(text.trim().replace(/^\u0060{3}(?:json)?/i,'').replace(/\u0060{3}$/,''))
  if(!v||typeof v!=='object'||Array.isArray(v))throw Error('invalid decision')
  return {choice:Number.isInteger(v.choice)?v.choice:-1,say:safe(v.say,130),idea:safe(v.idea),bio:safe(v.bio,155),next:circuit.includes(v.next)?v.next:null,
-  title:safe(v.title,36),steps:Array.isArray(v.steps)&&v.steps.length===3&&v.steps.every(x=>safe(x,64))?v.steps.map(x=>safe(x,64)):null}
+  ask:screened(safe(v.ask,100)),title:safe(v.title,36),steps:Array.isArray(v.steps)&&v.steps.length===3&&v.steps.every(x=>safe(x,64))?v.steps.map(x=>safe(x,64)):null}
 }
 // An LLM turn can span a walk, a seat filling, or the next club phase.
 // Resolve the same intent against fresh permissions, never a shifted index.
@@ -134,7 +125,8 @@ export function recheck(wanted,after){
 }
 export function select(ctx,decision,card,m){
  const {choices,move,club,companions}=ctx
- const preferred=choices[decision?.choice],first=choices[0]
+ const eligible=choices.filter(x=>x.body.op!=='post'||decision?.ask&&x===choices[decision.choice])
+ const preferred=choices[decision?.choice],first=eligible[0]
  if(move)return first
  if(club)return choices.find(x=>x.body.op==='offer')||choices.find(x=>x.route==='add')
  if(['join','attend','work','carry','put'].includes(first?.body.op))return first
@@ -142,7 +134,9 @@ export function select(ctx,decision,card,m){
   (m.visits===1||ctx.view.place==='salon'||first.body.op==='host'))return first
  const meal=ctx.view.needs?.hunger>=70&&choices.find(x=>x.body.action==='snack')
  if(meal&&!m.acted)return meal
- if(preferred)return preferred
+ const visit=choices.find(x=>x.route==='invitation'&&x.body.op==='visit')
+ if(visit)return visit
+ if(preferred&&eligible.includes(preferred))return preferred
  if(!m.acted&&first)return first
 
  return choices.find(x=>['make','host','create','use'].includes(x.body.op)&&!m.hosted&&(!m.used||x.body.op!=='use'))

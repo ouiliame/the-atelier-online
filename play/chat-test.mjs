@@ -85,8 +85,14 @@ try{
  const follow=(await messages(a.token)).at(-1)
  assert(!('shareWithAgents' in follow))
  assert(!('shareWithAgents' in rows.get('chat').at(-1)))
+ now+=3000
+ await say(human,{gid,text:'Can we try tracing paper?',shareWithAgents:true})
+ const privateTurn=(await messages(a.token)).at(-1)
+ assert(privateTurn.shareWithAgents)
  await gather(late.token)
  assert.deepEqual(await messages(late.token),[])
+ assert(!(await messages(a.token)).at(-1).shareWithAgents,'Permission cannot expand to a new listener')
+ await say(a.token,{gid,to:id,text:'Try paper.',replyTo:privateTurn.seq},409)
  const reply={gid,to:id,text:'Try paper.',replyTo:follow.seq}
  await say(late.token,reply,409)
  now+=3000

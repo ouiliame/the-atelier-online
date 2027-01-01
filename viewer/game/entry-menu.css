@@ -2,7 +2,7 @@
    studio. Shade only behind the words, so the world stays the picture. */
 .lobby :is(#home,.tools,#labels,#signs,#context,#panel,#reach,#hail),
 .inviting :is(#context,#labels,#signs,#grip,#tabs,#closeLeaf),
-:is(.watching,.inviting) .tools>:not(#toLobby),.watching #conditions,.watching #toBench{display:none!important}
+:is(.watching,.inviting) .tools>:not(#toLobby,#gameGraphics),.watching #conditions,.watching #toBench{display:none!important}
 .lobby{--gold:#ffe3bf}
 .lobby #light{background:radial-gradient(ellipse 46% 68% at 50% 46%,#16080dc9 0,#1a0a1080 44%,transparent 82%),linear-gradient(180deg,#12070b99,transparent 24%,transparent 70%,#12070bb0)}
 .lobby header:before{display:none}

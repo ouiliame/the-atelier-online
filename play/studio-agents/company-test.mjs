@@ -1,3 +1,4 @@
+import './social-loop-test.mjs'
 import './conversation-test.mjs'
 import './pace-test.mjs'
 import assert from 'node:assert/strict'
@@ -12,7 +13,8 @@ const state={me:'a',now:3000,programs:programs.map(t=>({...t,canCreate:t.place==
  projects:[{gid:'g',parts:[{id:'h',text:'secret writing'}]}]}
 assert.equal(new Set(company.map(c=>c.name)).size,10)
 const ctx=local(state,card,{visits:1})
-assert.equal(ctx.view.invitation,'make music')
+assert.equal(ctx.visitor.invitation,'make music')
+assert(!('invitation' in ctx.view))
 assert.equal(cue(state,card,1),null)
 assert.equal(cue({...state,messages:[{...state.messages[0],to:'b'}]},card),null)
 assert(!JSON.stringify(ctx.view).includes('secret'))

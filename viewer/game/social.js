@@ -1,3 +1,4 @@
+import {graphicsMenu} from './graphics-menu.js'
 import {needsUI} from './needs-ui.js'
 import {controllers} from './clients.js'
 import {markAgent} from './agent-marks.js'
@@ -16,6 +17,7 @@ import {startVisit} from './visit.js'
 import {anchors as stands} from './crafted.js'
 import {exploration,signalTag} from './explore.js'
 import {humanVisit,lookAround,lastSession} from './human-visit.js'
+import {openCalls} from './open-calls.js'
 import {freeWalk} from './free-walk.js'
 import {ownerLens} from './owner-lens.js'
 import {arrivalUI} from './arrival.js'
@@ -87,6 +89,7 @@ const visit=humanVisit({$,random,request,task,refresh,mine,state,who,notify,swit
 // the follow-up needs a fresh observation in the same session on arrival.
 let intent=null
 const cancel=()=>{intent=null}
+const calls=openCalls({$,mine,state,clock,who,label,task,request,refresh,cancel,notify})
 function order(place,id,label){
  task(async()=>{
   cancel()
@@ -145,7 +148,7 @@ window.addEventListener('keydown',e=>{
 },true)
 $('moveStick').addEventListener('pointerdown',cancel)
 const feelings=needsUI({$,who,clock,mine,likeness})
-const actions=exploration({$,gesture,needs:feelings.open,order,cancel,queued:()=>intent,scene:()=>scene,state,who,mine,label,walk,clubs,friends:pals,notify,openMap:map.open,
+const actions=exploration({$,gesture,calls,needs:feelings.open,order,cancel,queued:()=>intent,scene:()=>scene,state,who,mine,label,walk,clubs,friends:pals,notify,openMap:map.open,
  enabled:()=>!!human&&online===true&&mine()?.human&&following===live.me&&!demo&&!entrance&&!watching,
  talk:to=>talkNow(to),profile:showProfile,thing:id=>openThing(id),
  run:(action,data)=>task(async()=>{
@@ -257,6 +260,7 @@ $('journalLink').onclick=()=>go('recap')
 const grip=$('grip'),panel=$('panel')
 const phone=matchMedia('(max-width:759px)')
 function hidePanel(hide){
+ if(!hide)calls.close()
  const toggle=$('togglePanel'),label=hide?'Menu':'Close menu'
  document.body.classList.toggle('openStudio',hide)
  toggle.setAttribute('aria-expanded',String(!hide))
@@ -369,6 +373,7 @@ $('viewpoint').onclick=()=>{
 document.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||document.querySelector('dialog[open]'))return
  if(human){
+  if(calls.isOpen()){calls.close();$('callToggle').focus({preventScroll:true});return}
   if($('nearChat').contains(document.activeElement)){document.activeElement.blur();return}
   if(document.body.classList.contains('openStudio')){hidePanel(false);go('talk')}
   else returnToWalk()
@@ -926,7 +931,7 @@ function chat(){
   const site=self.roam&&p.id==='entry'?'Open floor':p.label
   body.append(head(site))
   const shortcuts=div('shortcuts')
-  for(const [text,id] of [['Floor plan','change'],['What’s on','whatsOn'],['This week','thisWeek']]){
+  for(const [text,id] of [['Floor plan','change'],['What’s on','whatsOn'],['This week','thisWeek'],['Graphics','gameGraphics']]){
    shortcuts.append(button(text,()=>$(id).click()))
   }
   body.append(shortcuts)
@@ -1073,6 +1078,7 @@ function paint(){
  $('humanExit').hidden=!inside
  $('observerLink').hidden=inside
  visit.sync(online!==false)
+ calls.sync(driving&&online===true&&!demo)
  actions.sync()
  feelings.sync()
  lens.render(watching,online!==false)
@@ -1169,6 +1175,7 @@ function tellWaiting(s){
 // The server still decides whether the action is allowed.
 function talkNow(to){
  if(!mine()?.human||demo||$('chatForm').hidden)return false
+ calls.close()
  if(!document.body.classList.contains('openStudio'))returnToWalk()
  return visit.focus(to)
 }
@@ -1206,17 +1213,19 @@ function labels(){
    n.append(b);$('labels').append(n);anchors.set(p.id,n)
   }
   const b=n.firstChild
-  const status=active(p)+world.kind(p)+client(p)
+  const call=calls.forHost(p.id)
+  const status=active(p)+world.kind(p)+client(p)+(call?.id||'')
   if(n.displayName!==p.name||n.status!==status){
    b.replaceChildren(elem('i',null,'on'),markAgent(elem('span',p.name),p))
    if(p.human)b.append(elem('small','Human'))
-   b.setAttribute('aria-label',[p.name,client(p)||role(p)].join(', '))
-   b.title=[p.name,client(p),world.kind(p)||active(p)].filter(Boolean).join(' · ')
+   if(call)b.append(calls.badge())
+   b.setAttribute('aria-label',[p.name,client(p)||role(p),call&&'Open invitation'].filter(Boolean).join(', '))
+   b.title=[p.name,client(p),call?.text||world.kind(p)||active(p)].filter(Boolean).join(' · ')
    n.width=0;n.displayName=p.name;n.status=status
   }
   if(signalTag(b,p.id,s))n.width=0
   const ghost=mine()
-  n.inReach=ghost?.human&&p.id!==ghost.id&&(s.companion===p.id||p.waved||
+  n.inReach=ghost?.human&&p.id!==ghost.id&&(call||s.companion===p.id||p.waved||
    Math.hypot(p.x-ghost.x,p.z-ghost.z)<=passBy)
  }
  const message=s.messages.at(-1)
@@ -1315,8 +1324,9 @@ window.addEventListener('resize',()=>{
 })
 navigation()
 poll()
-openSocial($('studio'),{progress:p=>$('loading').textContent=p<100?'Opening the Atelier, '+p+'%':'Lighting the room…',anchor,sign,thing}).then(s=>{
- scene=s;document.body.classList.add('loaded');$('loading').hidden=true;if(!entrance)mount.title('')
+const graphics=graphicsMenu()
+openSocial($('studio'),{graphics:graphics.profile,progress:p=>$('loading').textContent=p<100?'Opening the Atelier, '+p+'%':'Lighting the room…',anchor,sign,thing}).then(s=>{
+ scene=s;graphics.attach(s);document.body.classList.add('loaded');$('loading').hidden=true;if(!entrance)mount.title('')
  if(playWhenReady&&(!params.has('visit')||!$('name')?.value))replay()
  else if(tab)paint()
 }).catch(err=>{document.body.classList.add('flat');console.error(err);$('loading').textContent='3D view unavailable. The floor plan and agent controls still work.'})

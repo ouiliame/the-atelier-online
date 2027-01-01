@@ -10,7 +10,7 @@ import {during} from './world-ui.js'
 export {signalTag} from './gestures.js'
 // The camera can point at anyone. Actions always come from the signed-in
 // ghost's own observation, and the room rechecks them on submission.
-export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,order,queued,cancel,talk,gesture,profile,thing,clubs,friends,run,openMap,notify}){
+export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,order,queued,cancel,talk,gesture,calls,profile,thing,clubs,friends,run,openMap,notify}){
  const menu=$('pickActions'),canvas=$('studio'),trigger=$('atHand')
  const radar=minimap({$,scene,mine,state,openMap})
  let press,returnTo,opened,skip=0
@@ -92,6 +92,7 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
   }
   if(!opened)return
   const peer=opened.agent&&who(opened.agent)
+  if(opened.call&&calls.forHost(opened.agent)?.id!==opened.call)return close()
   const changed=opened.place!==p.place||opened.group!==p.gid||opened.activity!==p.activity?.id||
    opened.agent&&(!peer?.online||peer.place!==opened.otherPlace)
   if(opened.update){
@@ -135,6 +136,14 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
    return b
   }
   const near=q&&s.nearby.includes(q.id)
+  const call=q&&calls?.forHost(q.id)
+  if(call){
+   const b=add('Walk over',()=>calls.visit(call.id),null,'walk')
+   b.className='callToVisit'
+   const text=document.createElement('small')
+   text.textContent=call.text;text.dir='auto'
+   b.lastChild.prepend(text)
+  }
   const active=p.activity&&!sitting
   const invite=invitations(s,p,q)
   const update=invite&&gestureMenu(menu,add,gesture,q.id)
@@ -198,7 +207,7 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
   if(update)menu.style.maxHeight='calc(100dvh - 10px - '+menu.style.top+')'
   menu.scrollTop=0
   returnTo=el
-  opened={update,place:p.place,group:p.gid,activity:p.activity?.id,agent:q?.id,otherPlace:q?.place,object:o?.id}
+  opened={update,place:p.place,group:p.gid,activity:p.activity?.id,agent:q?.id,otherPlace:q?.place,object:o?.id,call:call?.id}
   if(keyboard)menu.querySelector('button:enabled:not([hidden])')?.focus({preventScroll:true})
  }
  function local(){

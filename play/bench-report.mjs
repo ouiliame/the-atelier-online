@@ -59,6 +59,7 @@ export function writeReport(report,jsonFilePath){
  const round=r=>{
   const turns=decisions.filter(d=>d.phase==='encounter '+r.round)
   return '<section><div class="row"><h2>Round '+esc(r.round)+'</h2><small>Ended at '+sec(r.elapsed)+'</small></div>'+
+   (r.round===2&&report.ask?(report.ask.pass?'<p>The host declined to post a public request.</p>':'<p>One experimental public request at '+place(report.ask.at)+'</p>'+exchange(report.ask.by,report.ask.text)):'')+
    choices('walk '+r.round)+'<div class="meter"><span>Within earshot · <b>'+labels(r.pairs)+'</b></span><span>Heard both ways · <b>'+labels(r.mutualAudibility??r.twoWaySpeech??[])+'</b></span></div>'+
    join(turns,d=>d.value.quiet?'<p class="note">'+esc(d.name)+' stayed quiet.</p>':exchange(d.name,d.value.text))+'</section>'
  }

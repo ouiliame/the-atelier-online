@@ -17,3 +17,13 @@ export function canThink(calls,now,direct){
  }
  return credit+Math.max(0,now-previous)/spacing>=1
 }
+
+// Peer banter and public planning have no access to the human reply reserve.
+export const priorityTurn=view=>!!(view.arrival||view.reply&&!view.peer&&view.question)
+
+// Leave enough ordinary credit to hear a partner and finish the thought.
+// This matters after the opening burst, when a fresh credit takes 4 min.
+export function canSchedule(calls,now,view){
+ if(priorityTurn(view))return canThink(calls,now,true)
+ return canThink(view.peer?calls:[...calls,now,now],now,false)
+}

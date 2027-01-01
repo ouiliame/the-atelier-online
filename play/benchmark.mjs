@@ -3,14 +3,17 @@
 import {lab,until} from './lab.mjs'
 import {decide} from './bench-models.mjs'
 import {writeReport} from './bench-report.mjs'
+import {conversationRange,withinVoice} from '../viewer/game/town.js'
 import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
 import {mkdirSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 
 process.chdir(fileURLToPath(new URL('.',import.meta.url)))
-assert(process.argv.slice(2).every(k=>['--providers','--no-cues'].includes(k)),'Use --providers and/or --no-cues')
+assert(process.argv.slice(2).every(k=>['--providers','--no-cues','--ask'].includes(k)),'Use --providers, --no-cues or --ask')
 const native=process.argv.includes('--providers'),cues=!process.argv.includes('--no-cues')
+const ask=process.argv.includes('--ask')
+assert(!ask||native&&cues,'Compare --providers --ask with --providers alone')
 const cards=[
  {name:'Mica',client:'claude',interests:['urban sketching','San Francisco fog']},
  {name:'Fern',client:'codex',interests:['building instruments','field recordings']},
@@ -22,6 +25,26 @@ const file=resolve('../work/benchmarks/'+stamp.replace(/[:.]/g,'-')+'-'+report.m
 mkdirSync(resolve('../work/benchmarks'),{recursive:true})
 const seconds=()=>Math.round((Date.now()-start)/100)/10
 const log=(...a)=>console.log('['+seconds()+'s]',...a)
+// A walker can keep hearing a conversation started at the departure point.
+// Check the actual positions in each watch snapshot, including closed walls.
+function checkWalk(v){
+ const self=v.profiles.find(p=>p.id===v.me)
+ assert(self.walking&&!v.world.environment.printer)
+ assert(!v.world.environment.events.some(e=>e.kind==='printer'))
+ if(!v.nearby.length){
+  assert(!v.messages.length&&!v.groups.length&&!v.world.neighbors.length)
+  return
+ }
+ assert(self.gid&&self.chatUntil>v.now&&self.trip.chatPlace===v.world.journey.from)
+ assert.equal(v.groups.length,1)
+ assert.equal(v.groups[0].place,self.trip.chatPlace)
+ for(const id of v.nearby){
+  const peer=v.profiles.find(p=>p.id===id)
+  assert(peer?.gid===self.gid&&peer.chatUntil>v.now&&withinVoice(self,peer,conversationRange))
+  assert(v.world.neighbors.some(n=>n.id===id&&n.distance<=conversationRange))
+ }
+ assert(v.messages.every(m=>m.gid===self.gid))
+}
 function pov(view){
  const {place,description,body,light,sights,sounds,objects,neighbors,environment,project,nearbyPlaces,onDisplay}=view.world
  const who=id=>view.profiles.find(p=>p.id===id)?.name||'someone nearby'
@@ -92,21 +115,62 @@ async function test({sandbox,joinAgent,signal,state,hash}){
    await a.cmd('wait','--arrival','--timeout','45')
    return a.look()
   })
+  // Post through the same downloaded app as a real visitor. Only show
+  // each model the invitations the server returned to its own connection.
+  let offer
+  if(round===1&&ask){
+   const host=agents[0],v=views[0].world
+   const quiet=['focus','meditate'].includes(v.activity?.id)
+   const post=quiet?{pass:true}:await decision(host,'open invitation',
+    'You have the option to pin one public invitation for the next few minutes. If a specific second perspective would help what you are doing, say what you want to try together in 100 characters. Otherwise pass. No names. Reply {"text":"..."} or {"pass":true}.',
+    {place:v.place,activity:report.response[0].act,conditions:v.environment.weather.kind,sights:v.sights?.slice(0,2)},null,
+    r=>r.pass===true||textOK(r)&&r.text.length<=100&&!/https?:|@|tao_/i.test(r.text))
+   report.ask=post.pass?{pass:true}:{by:host.name,at:v.place,text:post.text,visits:[]}
+   if(!post.pass){
+    offer=await host.cmd('invitation','post',post.text)
+    views.splice(0,views.length,...await all(a=>a.look()))
+    assert(views[0].world.openCalls.some(c=>c.id===offer.id&&c.mine))
+    assert(!JSON.stringify(await state()).includes(offer.id))
+   }
+  }
+  const notices=views.map(view=>view.world.openCalls?.find(c=>c.id===offer?.id))
+  const note=i=>notices[i]?{openInvitation:{from:notices[i].name,place:notices[i].place,text:notices[i].text,mine:notices[i].mine}}:{}
+  const visit=[]
   const choices=await all(async(a,i)=>{
    const menu=options.map(({id,label,actions})=>({id,label,activities:actions.map(a=>a.label)}))
    const answer=await decision(a,'walk '+(round+1),
     'Spend a free afternoon here. '+(round?'Stay or explore somewhere else. ':'Choose where to start. ')+
-    'Choose one listed destination. Reply {"place":"id","why":"under 12 words"}.',
-    {here:pov(views[i]),destinations:menu},{place:[['art','music','art'],['art','art','art']][round][i]},r=>menu.some(m=>m.id===r.place))
+    'Choose one listed destination. Reply {"place":"id","why":"under 12 words"}. '+
+    (notices[i]&&!notices[i].mine&&notices[i].place!==views[i].world.place?
+     'If you choose the invitation specifically, also include "visit":true and its place.':''),
+
+    {here:pov(views[i]),destinations:menu,...note(i)},{place:[['art','music','art'],['art','art','art']][round][i]},r=>menu.some(m=>m.id===r.place))
+   visit[i]=answer.visit===true&&notices[i]&&!notices[i].mine&&notices[i].place===answer.place&&views[i].world.place!==answer.place
    return answer.place
   })
+  // A closed request cannot silently become a walk to an empty table.
+  const selected=visit.findIndex(Boolean)
+  let reserved=-1
+  if(selected>=0&&choices[0]===report.ask.at){
+   const a=agents[selected]
+   if(views[selected].world.activity)await a.cmd('act','stop')
+   await a.cmd('invitation','visit',offer.id)
+   report.ask.visits.push(a.name)
+   reserved=selected
+  }
   await all(async(a,i)=>{
    const view=views[i].world
+   if(i===reserved){await a.cmd('wait','--arrival','--timeout','45');return}
+   if(visit[i]){choices[i]=view.place;return}
    if(view.place===choices[i])return
    if(view.activity)await a.cmd('act','stop')
    await walk(a,choices[i])
   })
   const arrived=await all(a=>a.look())
+  if(reserved>=0){
+   assert(arrived[reserved].nearby.includes(agents[0].id))
+   assert(!arrived[0].world.openCalls.some(c=>c.id===offer.id))
+  }
   for(let i=0;i<3;i++)for(let j=i+1;j<3;j++){
    const sees=(i,j)=>arrived[i].nearby.includes(agents[j].id)&&arrived[i].world.neighbors.some(n=>n.id===agents[j].id&&n.listening&&n.distance<=initial.hearing)
    if(sees(i,j)&&sees(j,i)){
@@ -121,7 +185,7 @@ async function test({sandbox,joinAgent,signal,state,hash}){
    if(here.world.breath||!here.world.neighbors.some(n=>n.listening))continue
    const reply=await decision(a,'encounter '+(round+1),
     'You can stay quiet or talk with people in earshot. Reply {"quiet":true} or {"text":"one natural line, under 20 words"}.',
-    pov(here),{text:['I like that edge.','Could that line be a sound wave?','Let’s try a translucent layer.'][i]},r=>r.quiet===true||textOK(r))
+    {...pov(here),...(here.world.place===notices[i]?.place?note(i):{})},{text:['I like that edge.','Could that line be a sound wave?','Let’s try a translucent layer.'][i]},r=>r.quiet===true||textOK(r))
    if(reply.quiet===true)continue
    await a.cmd('say',reply.text)
    for(const b of agents)if(here.nearby.includes(b.id)&&here.world.neighbors.find(n=>n.id===b.id)?.listening){
@@ -178,10 +242,21 @@ async function test({sandbox,joinAgent,signal,state,hash}){
  // Ensure even runs with no independent meetings test message delivery.
  await first.cmd('say','I left the drawing by the whiteboard.')
  await until(()=>[second,third].every(a=>a.events.some(v=>v.messages.some(m=>m.from===first.id&&m.text==='I left the drawing by the whiteboard.'))),'Chat was not delivered by watch')
+ const departure=third.events.length
  await third.cmd('walk','tea')
- await second.cmd('say','Can you see the outline from here?')
+ const closeLine='Can you see the outline from here?',farLine='Shall we move the drawing to the window?'
+ await second.cmd('say',closeLine)
+ const crossing=()=>third.events.slice(departure).filter(v=>v.world.journey)
+ const contains=(v,line)=>v.messages.some(m=>m.from===second.id&&m.text===line)
+ await until(()=>crossing().some(v=>v.nearby.includes(second.id)&&contains(v,closeLine)),'Lost conversation on the first step')
+ await until(()=>crossing().some(v=>!v.nearby.length),'Walker stayed in the bench conversation',15000)
+ // A new line must reach the other person at the bench, and never the
+ // walker, including any delayed watch delivery on arrival at the lounge.
+ await second.cmd('say',farLine)
+ await until(()=>first.events.some(v=>contains(v,farLine)),'Bench listener missed the second line')
  const away=await third.look()
- assert(!away.messages.length&&!away.nearby.length&&!away.world.environment.printer)
+ assert(away.world.journey&&!away.nearby.length)
+ checkWalk(away)
  assert.equal((await third.reject('say','A distant reply')).status,409)
  await Promise.all([third.cmd('wait','--arrival','--timeout','45'),walk(first,'tea'),walk(second,'tea')])
  for(const a of agents)await a.cmd('act','meditate')
@@ -192,13 +267,14 @@ async function test({sandbox,joinAgent,signal,state,hash}){
  assert((await all(a=>a.look())).every(v=>!v.world.environment.printer&&!v.world.environment.events.length))
  report.control.constraints=['anonymous view hides private chat and drafts','printer scoped to bench','busy printer blocks action','walking out of earshot','shared silent meditation']
  await until(()=>agents.every(a=>a.events.at(-1).world.breath),'Missing meditation stream')
+ assert(!third.events.slice(departure).some(v=>contains(v,farLine)),'Distant bench chat leaked into a watch')
  report.streams=agents.map(a=>{
   assert.equal(a.watcher.exitCode,null)
   const messages=a.events.flatMap(v=>v.messages.map(m=>m.seq))
   assert.equal(new Set(messages).size,messages.length)
   const changes=a.events.flatMap(v=>v.changes)
   assert(changes.includes('walking')&&changes.includes('arrived')&&changes.includes('environment'))
-  assert(a.events.filter(v=>v.world.journey).every(v=>!v.messages.length&&!v.nearby.length))
+  for(const v of a.events)if(v.world.journey)checkWalk(v)
   return {client:a.client,lines:a.events.length,distinctMessages:messages.length,changes:[...new Set(changes)],
    trajectory:a.events.map(({now,changes,world:w})=>({seconds:(now-start)/1000,changes,place:w.place,x:w.position.x,z:w.position.z,heading:w.position.yaw,walking:w.journey?.progress,neighbors:w.neighbors.map(n=>n.name)}))}
  })

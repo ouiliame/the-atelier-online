@@ -65,7 +65,7 @@ function openConference(model){
  })
 }
 
-export async function openRoom(canvas,progress){
+export async function openRoom(canvas,progress,{autoResize=true}={}){
  const payload=loadRoom(progress)
  const renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance',antialias:false})
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
@@ -223,7 +223,9 @@ export async function openRoom(canvas,progress){
   renderer.setPixelRatio(Math.min(2,Math.max(1,devicePixelRatio),Math.sqrt((coarse?1510000:3290000)/(w*h))))
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();revision++
  }
- window.addEventListener('resize',resize);resize()
+ // The social scene owns its canvas and camera. A second resize listener
+ // would briefly allocate the wrong buffer whenever its viewport changes.
+ if(autoResize){window.addEventListener('resize',resize);resize()}
  const collection=exhibits(model,prep,lamps,()=>revision++)
  let sparring=false,afterHours=false,quiet=false
  const residents=cast.residents.slice()
@@ -235,9 +237,19 @@ export async function openRoom(canvas,progress){
   revision++
  }
  const print=cast.machine.unit&&printJobs(cast.machine.unit,prep)
- // Only ever give pixels up, and win them back. The two finer levels are
- // there for fast computers once they have been tried on real ones.
- const tempo=quality(renderer.getContext(),{ceiling:3}),stance=new T.Matrix4()
+ const stance=new T.Matrix4()
+ let ceiling=3,detail=false,tempo=quality(renderer.getContext(),{ceiling})
+ function setOutput(w,h,settings){
+  if(settings.ceiling!==ceiling){
+   ceiling=settings.ceiling
+   tempo=quality(renderer.getContext(),{ceiling})
+  }
+  detail=settings.detail
+  // Allocate once. The old plate has the same camera but the wrong
+  // resolution, so invalidate it without rebuilding the light or shadows.
+  renderer.setDrawingBufferSize(w,h,settings.ratio)
+  revision++
+ }
  let gliding=false
  function draw(seconds,moving,dueling,printed,world,blend=1){
   if(dueling!==sparring){sparring=dueling;light.stage(sparring);revision++}
@@ -255,7 +267,7 @@ export async function openRoom(canvas,progress){
    const moved=!stance.equals(camera.matrixWorld),drifting=moved&&gliding&&!moving
    gliding=moved;stance.copy(camera.matrixWorld)
    studied=!moving&&!drifting;hurried=moving
-   post.economy(moving);post.pace(tempo.share,drifting);post.detail(false)
+   post.economy(moving);post.pace(tempo.share,drifting);post.detail(detail)
    actors.token=revision+','+camera.matrixWorld.elements.join(',')+','+camera.fov
    post.frame(scene,settings,moving,seconds,actors);post.show(blend,seconds)
    if(moving||drifting)tempo.sample()
@@ -270,5 +282,5 @@ export async function openRoom(canvas,progress){
  try{await Promise.race([Promise.all([post?.prepare(),renderer.compileAsync(scene,camera)]),new Promise(r=>setTimeout(r,6000))])}catch{}
  renderer.setRenderTarget(null)
  understudy.root.removeFromParent();linear.dispose()
- return {prep,touch(){renderer.shadowMap.needsUpdate=true;revision++},hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
+ return {prep,setOutput,touch(){renderer.shadowMap.needsUpdate=true;revision++},hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
 }

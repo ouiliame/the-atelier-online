@@ -2,6 +2,7 @@
 // Guests keep their actual rig across changes of seat, room and group.
 import * as T from 'three'
 import {openRoom} from './room.js'
+import {graphicsQuality,normalizeGraphics} from './graphics-quality.js'
 import {places,positionAt,hearing,conversationRange,near,faceCounter} from './town.js'
 import {socialCamera,lobbyDirector} from './social-camera.js'
 import {forProjector} from './live-show.js'
@@ -273,8 +274,8 @@ function pose(g,now,time,dt,all,quiet){
  }
 }
 
-export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thing}={}){
- const room=await openRoom(canvas,progress)
+export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thing,graphics='auto'}={}){
+ const room=await openRoom(canvas,progress,{autoResize:false})
  const {camera,renderer}=room
  // Only actual attendees should occupy chairs. Disable the tour cast
  // before the first frame so it does not prewarm any unneeded skeletons.
@@ -302,13 +303,30 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   if(dead||!ready||opening||observing||!members.get(self)?.p.human)return null
   return pickWorld({canvas,camera,visible:lens.visible,members,self,standing,carried,made,propsState:world.props},clientX,clientY)
  }
+ const gl=renderer.getContext()
+ const maxSide=min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
+ let profile=normalizeGraphics(graphics),output,frames=0,redraw=false
  function size(){
   const w=canvas.clientWidth,h=canvas.clientHeight
-  if(!w||!h)return
-  width=w;height=h
-  renderer.setPixelRatio(min(devicePixelRatio||1,2,Math.sqrt((coarse.matches?1450000:2540000)/(w*h))))
-  renderer.setSize(w,h,false)
-  lens.resize(w,h,ownerView,opening||unobstructed)
+  if(dead||!w||!h)return
+  const resized=w!==width||h!==height
+  const next=graphicsQuality(profile,w,h,devicePixelRatio,coarse.matches,maxSide)
+  if(!resized&&output?.ratio===next.ratio&&output.ceiling===next.ceiling)return
+  room.setOutput(w,h,next)
+  output=next;redraw=true
+  // A quality switch should never interrupt a pan or reset a follow shot.
+  if(resized){
+   width=w;height=h
+   lens.resize(w,h,ownerView,opening||unobstructed)
+  }
+ }
+ function graphicsInfo(){
+  return {profile,width:canvas.width,height:canvas.height,frames}
+ }
+ function setGraphics(id){
+  profile=normalizeGraphics(id)
+  size()
+  return graphicsInfo()
  }
  function openView(hide){
   if(!!hide===unobstructed)return
@@ -335,6 +353,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  const resize=new ResizeObserver(size)
  resize.observe(canvas)
  window.addEventListener('resize',size)
+ coarse.addEventListener('change',size)
  size()
  function forget(id,g){
   if(id===viewpoint)viewpoint=null
@@ -453,7 +472,10 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   // Give direct steering the display's next frame, up to 60 Hz. Preserve
   // the room's lower idle rate for the menu, observers and a still view.
   const steering=driving&&(target.local||target.walking||lens.changed()||travelling)
-  if(t-last<(steering?15:travelling?24:still.matches?66:32))return
+  // A freshly allocated canvas is blank. Paint it at the next opportunity
+  // even if the previous frame was an instant ago on a resting camera.
+  if(!redraw&&t-last<(steering?15:travelling?24:still.matches?66:32))return
+  redraw=false
   const dt=last?min(.115,(t-last)/1000):.016
   last=t;time+=dt
   const now=t+origin
@@ -499,6 +521,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   }
   previousShot=shotKey
   room.draw(time,travelling,false,job.elapsed,job.world,min(1,(t-dissolve)/620))
+  frames++
   if(opening)return
   for(const [id,g] of members){
    point.setFromMatrixPosition(g.actor.tagRig.skull.matrixWorld);point.y+=.255
@@ -530,10 +553,11 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   if(dead)return
   dead=true;cancelAnimationFrame(raf)
   resize.disconnect();window.removeEventListener('resize',size)
+  coarse.removeEventListener('change',size)
   for(const [id,g] of members)forget(id,g)
   books.dispose();art.dispose();activities.dispose();crafted.dispose()
   renderer.dispose()
  }
- return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView,pickWorld:pick,
+ return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView,pickWorld:pick,setGraphics,graphicsInfo,
   ghostPosition:()=>members.get(self)?.local||members.get(self)?.root.position}
 }

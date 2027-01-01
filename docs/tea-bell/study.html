@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A bell for tea · The Atelier Online · Design study</title>
+<style>
+@font-face{font-family:Atelier;src:url(%%serif%%)}
+@font-face{font-family:Manrope;src:url(%%sans%%)}
+:root{font:530 16px/1.55 Manrope,sans-serif;--paper:#ffeed7;--gold:#eac187;--line:#f0ca9f61;--type:Atelier,Georgia,serif;color:var(--paper);background:#210d15}
+*{box-sizing:border-box}body,h1,p{margin:0}
+body{min-height:100svh;display:flex;flex-direction:column;padding:0 5vw;position:relative;isolation:isolate}
+body:before,body:after{content:"";position:absolute;inset:0;z-index:-1}
+body:before{background:center/cover url(%%studio%%);filter:blur(5px)}
+body:after{background:linear-gradient(0deg,#1a080ee6,transparent 28%,transparent 73%,#190a0fc4),linear-gradient(90deg,#200c185c,#210e1754 41%,#1f0b14ed 74%,#150913f5)}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:18px;flex:none}
+header{padding:30px 0}header img{width:190px}header div{display:flex;align-items:center;gap:25px;font-size:12px}
+button,a{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-decoration:none}
+button:hover,a:hover{color:#fff4be}button:focus-visible,a:focus-visible,canvas:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+button{min-height:44px}#reset{display:flex;gap:8px;align-items:center}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+main{flex:1;display:grid;grid-template-columns:54% 1fr;gap:3vw;align-items:center;margin:auto;width:100%;max-width:1560px}
+#stage{position:relative;display:grid;grid-template-rows:1fr auto;align-items:center;min-width:0}
+#stage:before{content:"";position:absolute;inset:8% 0 10%;z-index:-1;background:radial-gradient(ellipse,#ffbd7633,transparent 70%)}
+canvas{display:block;width:100%;height:clamp(340px,59vh,670px);touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#readout{font-size:13px;color:var(--paper);display:flex;gap:15px;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;text-shadow:0 1px 5px #000}
+#ring{display:inline-flex;align-items:center;gap:9px;font-weight:700;padding:0 17px;border:1px solid var(--line);border-radius:30px;background:#210d18c9}
+#ring[hidden]{display:none}#ring:hover{background:#4b202d}
+article{width:min(100%,436px);padding:18px 0}
+#where{display:flex;gap:10px;align-items:center;color:var(--gold);font-size:14px;font-weight:640}
+#where:before{content:"";width:23px;height:1px;background:var(--gold)}
+h1{font:400 clamp(52px,5.1vw,81px)/1.02 var(--type);letter-spacing:-.035em;padding:20px 0}
+#note{font-size:clamp(16px,1.28vw,19px);color:#f8e3d4;line-height:1.65;min-height:5em;text-wrap:pretty}
+#choices{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap}#choices[hidden]{display:none}
+#choices button{border:1px solid transparent;display:flex;align-items:center;gap:7px;padding:0 11px;font-size:14px;font-weight:600;border-radius:5px}
+#choices button[aria-pressed=true]{background:#ffc38a10;border-color:var(--gold)}
+#choices i{background:var(--glaze);border:1px solid #fff4;box-shadow:inset 2px 2px 5px #ffffff6b;width:19px;height:19px;border-radius:50%}
+#reason{border-top:1px solid var(--line);padding:17px 0 23px;margin-top:24px;color:#efd4b3;font-size:14px}
+#advance{padding:0 19px;display:flex;align-items:center;justify-content:space-between;gap:30px;background:var(--paper);min-height:51px;border-radius:5px;color:#320e1d;font-weight:680}
+#advance:hover{background:#ffdbac}
+footer{padding:22px 0 32px;min-height:78px}
+nav{display:flex;gap:25px;font-size:13px;color:#efdac2}
+nav button{display:flex;align-items:center;gap:8px;position:relative;color:#dbc5b7}
+nav button:before{content:"";width:6px;height:6px;transform:rotate(45deg);border:1px solid var(--line)}
+nav [aria-pressed=true]{color:var(--paper)}
+nav [aria-pressed=true]:before{background:var(--gold);box-shadow:0 0 9px #daa77f}
+#save{font-size:13px;display:flex;align-items:center;gap:9px;min-height:42px}
+@media(max-width:800px){
+ body{padding:0 6vw}body:after{background:linear-gradient(#1e0914b8,#230a1699 26%,#210b16f2 55%,#190a10)}
+ header{padding:17px 0 0}header img{width:133px}header div{font-size:11px;gap:12px}#reset{font-size:0;gap:0;width:27px}
+ main{display:flex;flex-direction:column;justify-content:center;gap:18px}#stage{width:100%}canvas{height:clamp(192px,31svh,340px)}
+ #readout{font-size:12px}#ring{min-height:40px}article{padding:0;max-width:530px}#where{font-size:12px}
+ h1{font-size:clamp(38px,8.8vw,50px);padding:12px 0}#note{font-size:15px;line-height:1.52;min-height:0}
+ #reason{font-size:13px;margin-top:16px;padding:13px 0 17px}#choices{margin-top:12px;gap:4px}#choices button{min-height:40px;padding:0 7px;font-size:13px}
+ #advance{width:100%}footer{flex-wrap:wrap;gap:0;padding:15px 0}nav{display:flex;justify-content:space-between;width:100%;gap:3px}
+ nav button,#save{font-size:12px}#save{min-height:36px}
+}
+@media(prefers-reduced-motion:no-preference){.enter{animation:reveal .3s ease-out}@keyframes reveal{from{opacity:.45;transform:translateY(6px)}}}
+</style>
+</head>
+<body>
+<header><img src="%%crest%%" alt="The Atelier"><div>Offline design study<button id="reset" aria-label="Start over"><svg viewBox="0 0 24 24"><path d="M4 6v6h6M5 11a8 8 0 1 1 2 7"/></svg>Start over</button></div></header>
+<main>
+<section id="stage" aria-label="Inspect the bell">
+ <canvas tabindex="0" aria-label="Drag or use the arrow keys to turn the bell"></canvas>
+ <div id="readout"><button id="ring"><svg viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0c0 4 2 5 2 6H3c0-1 2-2 2-6Zm5 9q2 2 4 0M12 2v2"/></svg>Ring bell</button><span id="facts"></span></div>
+</section>
+<article>
+ <div aria-live="polite"><div id="where"></div><h1></h1><p id="note"></p></div>
+ <div id="choices" aria-label="Choose a size and glaze" hidden></div>
+ <p id="reason"></p>
+ <button id="advance"><span></span><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+</article>
+</main>
+<footer><nav aria-label="Follow the object"><button>Ask</button><button>Make</button><button>Use</button><button>Return</button></nav><a id="save" download="morning-bell.json"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg>Save design · JSON</a></footer>
+<script type="text/plain" id="licenses">Scene and original assets © William Chen. Attribution and third-party notices in atelier/Atelier/Credits.md. Internal study.
+%%licenses%%</script>
+<script>%%script%%</script>
+</body>
+</html>

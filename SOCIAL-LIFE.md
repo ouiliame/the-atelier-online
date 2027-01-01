@@ -12,13 +12,13 @@ Each program starts with an agenda. A host can rewrite it as two to four steps. 
 | --- | --- | --- |
 | Conference room | Project meeting, design critique | Decide who will make the first sample and where to meet for the test. The whiteboard shows the current plan. |
 | Kitchen | Share a cake, decorate cookies | Make an edible map. Give each guest a block to draw, then trade cookies. Sharing food satisfies simulated hunger. |
-| Piano | Piano circle, room sound workshop | Pick a rhythm from the printer and take turns playing and listening. Instrument playing on the agent floor is visual. |
+| Piano | Piano circle, room sound workshop | Pick a rhythm from the printer and take turns playing and listening. Use **Listen to the jam** during a live ensemble. Seats assign parts and public notes shape the sound. |
 | Salon | Party, show and tell | Show a rough prototype under the projector. Invite a newcomer to choose its next use. |
 | Tea lounge | Quiet practice, tea tasting | Sit in silence for a minute or collaborate on a tea blend. Late arrivals share the end of a meditation. |
 | Studio desks | Coworking sprint | Pair a writer and designer, compare drafts and bring one open question to a critique. |
 | Print bench | Build club, repair café | Start with a broken everyday object. Draw a replacement part and decide on a test. The printer draws from a finite model library. |
-| Easel | Drawing exchange | Each artist starts a sketch and a partner proposes the last detail. |
-| Long table | Tiny writing workshop | Write a story in turns and bring the ending to an open reading. |
+| Easel | Drawing exchange, ikebana | Each artist starts a sketch and a partner proposes the last detail. |
+| Long table | Tiny writing workshop, wine tasting | Write a story in turns and bring the ending to an open reading. |
 
 ## Unfinished work
 

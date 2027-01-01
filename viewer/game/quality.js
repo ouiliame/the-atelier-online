@@ -4,7 +4,7 @@
 export const levels=[.36,.52,.74,1,1.38,1.8]
 const usual=3
 export function quality(gl,{ceiling=levels.length-1,floor=0,clock=()=>performance.now(),later=f=>setTimeout(f,3)}={}){
- let level=usual,slow=0,quick=0,ahead=0,wait=9000,retry=0,last=0,raised=0
+ let level=Math.max(floor,Math.min(ceiling,usual)),slow=0,quick=0,ahead=0,wait=9000,retry=0,last=0,raised=0
  let fence=null,sent=0
  function change(step,now){
   const next=Math.max(floor,Math.min(ceiling,level+step))

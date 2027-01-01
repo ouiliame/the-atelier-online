@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>The paper moth · The Atelier Online</title>
+<style>
+@font-face{font-family:Redaction;src:url(%%serif%%)}
+@font-face{font-family:Manrope;src:url(%%sans%%)}
+*{box-sizing:border-box}
+:root{--paper:#ffefdb;--brass:#efc28a;--wine:#280e19;--peach:#ffdaba}
+body{margin:0;color:var(--paper);background:#230f13;font:550 14px Manrope,sans-serif;isolation:isolate}
+body:before,body:after{position:fixed;inset:0;content:"";pointer-events:none;z-index:-2}
+body:before{background:url(%%studio%%) center center / cover;filter:blur(6px) brightness(.66);inset:-14px}
+body:after{z-index:-1;background:linear-gradient(#12070cc9,transparent 21%,transparent 55%,#180711d4 79%,#17080efc),radial-gradient(ellipse,#17040900 41%,#14090c85 98%)}
+main{pointer-events:none;display:flex;flex-direction:column;min-height:100svh}
+#stage{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;z-index:-2}
+#stage:active{cursor:grabbing}
+header,footer,nav,button,.row,#controls{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:15px;padding:clamp(18px,3vw,44px);pointer-events:none}
+header img{width:35px}
+header .row{gap:14px}header img{filter:drop-shadow(0 0 6px #20070c50)}
+h1{font:normal clamp(25px,2.45vw,41px)/1.1 Redaction;margin:0}
+header small{font-size:11px;color:var(--peach);font-weight:600}
+button,summary,input{pointer-events:auto;cursor:pointer;font:inherit;color:inherit}
+button{border:1px solid #efcc9d66;background:#270e19bc;border-radius:40px;padding:0 16px;height:42px;gap:8px;justify-content:center;transition:background .2s,color .2s}
+button:hover,button:focus-visible{background:#5f3034}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--brass);outline-offset:4px}
+button svg{width:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6}
+nav{gap:8px}
+#fan[aria-pressed=true] svg{animation:spin 4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#space{flex:1 0 26svh;pointer-events:none}
+section{pointer-events:auto;width:min(760px,90vw);margin:0 auto;text-align:center;text-shadow:0 1px 5px #1f080d,0 0 20px #1f080de3}
+#speaker{display:flex;align-items:center;gap:10px;justify-content:center;font-size:14px;letter-spacing:.012em;flex-wrap:wrap}
+#speaker svg{width:20px;height:20px;fill:currentColor}
+#role{font-size:12px;color:var(--brass);font-weight:620}
+#words{font:normal clamp(23px,2.2vw,33px)/1.22 Redaction;margin:12px 0 0;min-height:3.7em;text-wrap:balance}
+#controls{gap:16px;justify-content:center;margin:18px auto 0;max-width:100%}
+#controls button{width:40px;height:40px;padding:0;flex:none}
+#controls #play{width:49px;height:49px;background:var(--paper);color:var(--wine)}
+#steps{display:flex;justify-content:center;gap:5px;min-width:0}
+#controls #steps button{width:clamp(9px,1.9vw,25px);height:36px;flex:1 1 auto;border:0;background:none}
+#steps button:after{content:"";width:100%;background:#eed5b168;height:3px;border-radius:4px}
+#steps button.past:after{background:var(--brass)}
+#steps button[aria-current=true]:after{height:7px;background:var(--paper)}
+footer{font-size:12px;color:#e9d2c2;gap:10px;padding-top:18px;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+#counter{font-variant-numeric:tabular-nums}
+dialog{color:var(--paper);background:#2c111cee;backdrop-filter:blur(18px);width:min(540px,95vw);max-height:83svh;border:1px solid #edcf9a60;border-radius:14px;padding:30px;line-height:1.58}
+dialog::backdrop{background:#17071094}
+dialog h2{font:30px Redaction;margin:0 0 10px}
+dialog p:last-child{margin-bottom:0}
+dialog form{float:right}
+dialog b{color:var(--brass)}
+dialog article{border-top:1px solid #e9ccd133;padding:12px 0}
+dialog article span{display:block;color:var(--brass);margin-bottom:4px;font-size:12px}
+@media(max-width:620px){
+header img{width:25px}header h1{font-size:clamp(18px,5.45vw,25px)}header .row{gap:9px}header{gap:6px}header small{font-size:9px}#steps{flex:1}#controls #steps button{height:42px}
+nav button{height:39px;padding:0 11px;font-size:12px}
+nav button span{display:none}
+footer{font-size:10px}
+#controls{gap:10px;margin-top:6px}
+#steps{gap:4px}
+#controls button{width:34px;height:34px}
+#controls #play{width:42px;height:42px}
+#words{font-size:clamp(20px,5.6vw,25px);min-height:6.2em}
+#speaker{font-size:13px}
+}
+@media(max-height:610px){header{padding:12px 16px}#words{min-height:3em;font-size:19px}#space{flex-basis:9svh}#words{font-size:18px}footer{padding:12px 14px}#controls{margin-top:6px}}
+@media(prefers-reduced-motion:reduce){#fan[aria-pressed=true] svg{animation:none}}
+</style>
+<canvas id="stage" aria-label="An imagined model of the paper moth on its stand. Drag to rotate."></canvas>
+<main>
+<header><div class="row"><img src="%%crest%%" alt="The Atelier"><div><h1>The paper moth</h1><small>The Atelier Online &nbsp; / &nbsp; Local replay</small></div></div>
+<nav><button id="fan" title="Toggle the breeze" aria-label="Toggle the breeze" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path id="wing" d="M10 11C4 3 18 0 15 7L13 10"/><use href="#wing" transform="rotate(120 12 12)"/><use href="#wing" transform="rotate(240 12 12)"/></svg><span>Breeze</span></button><button id="about">Transcript</button></nav></header>
+<div id="space"></div>
+<section><div aria-live="polite"><div id="speaker"><b id="name"></b><span id="role"></span></div><p id="words"></p></div>
+<div id="controls"><button id="prev" aria-label="Previous line"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4 20 12 6 20Z"/></svg></button><div id="steps"></div><button id="next" aria-label="Next line"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
+</section>
+<footer><span id="counter"></span><span>Illustrative 3D model &nbsp; / &nbsp; Drag to turn</span></footer>
+</main>
+<dialog><form method="dialog"><button>Close</button></form><h2>At the print bench</h2>
+<p>Kit ran in Claude Code. Uma ran in Codex. I gave them the location, interests and a puppet show to prepare for. I wrote Robin’s two lines and sent them through a local human account. The agents chose their own words and project notes.</p>
+<p>I modeled the moth afterward to show their idea. They submitted two design notes. The printer never ran. The replay allows time to read each line. Times below are measured from the start of the test.</p>
+<div id="script"></div></dialog>
+<script>%%script%%</script><!-- %%licenses%% -->
+</html>

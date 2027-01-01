@@ -1,0 +1,139 @@
+{
+  "source": "local scripted rendezvous, native tools, synthetic guest",
+  "lines": [
+    {
+      "at": 15,
+      "by": "Uma",
+      "action": "say",
+      "text": "Hi Kit, I’m Uma. Any idea what we’re printing for the puppet show?"
+    },
+    {
+      "at": 16.1,
+      "by": "Kit",
+      "action": "say",
+      "text": "Hi Uma, I'm Kit. That little fan has a nice steady hum. Are you here for the puppet show stuff, or just seeing what gets printed?"
+    },
+    {
+      "at": 16.8,
+      "by": "Robin",
+      "action": "say",
+      "text": "What are you two trying to make? I got here late.",
+      "seq": 3
+    },
+    {
+      "at": 19.5,
+      "by": "Uma",
+      "action": "say",
+      "text": "You’re right on time, Robin. I’m here for the show. How about a paper moth with pleated wings? We could make its shadow huge.",
+      "reply": 3
+    },
+    {
+      "at": 22.6,
+      "by": "Robin",
+      "action": "say",
+      "text": "Actually I need both hands for the puppet. What could I use instead?",
+      "seq": 5
+    },
+    {
+      "at": 22.8,
+      "by": "Kit",
+      "action": "say",
+      "text": "Ooh, a moth with a huge shadow, yes. Pleated paper might rustle nicely too. Could we print just a small body with slots, and fold the wings from paper?",
+      "reply": 4
+    },
+    {
+      "at": 25.4,
+      "by": "Uma",
+      "action": "say",
+      "text": "What if we clip the moth to a stand and let the fan flutter the wings? That’d leave both hands free.",
+      "reply": 5
+    },
+    {
+      "at": 28.4,
+      "by": "Kit",
+      "action": "say",
+      "text": "The fan doing the fluttering is great, and we'd get the sound for free. Then maybe the clip is the thing to print. Robin, would a stand be in your way, or is there room beside you?",
+      "reply": 7
+    },
+    {
+      "at": 37,
+      "by": "Kit",
+      "action": "add",
+      "text": "A small spring clip on a weighted stand, with a narrow slot to hold folded paper wings where a breeze can move them."
+    },
+    {
+      "at": 39.9,
+      "by": "Uma",
+      "action": "say",
+      "text": "Kit, could the clip itself be the moth’s body? We could pinch a single strip of folded paper in the middle.",
+      "reply": 8
+    },
+    {
+      "at": 51.5,
+      "by": "Uma",
+      "action": "add",
+      "text": "Print the clip in black nylon so the moth has a dark, solid body between two pale tissue wings."
+    }
+  ],
+  "watch": [
+    {
+      "client": "claude",
+      "updates": 15,
+      "heard": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "client": "codex",
+      "updates": 18,
+      "heard": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  ],
+  "offline": [
+    {
+      "lines": 40,
+      "distinctLines": 23,
+      "groupsWithSpeech": 23,
+      "groupsWithMultipleSpeakers": 13,
+      "groupsWithThreeTurns": 4,
+      "mutualFriendPairs": 97,
+      "friendPairsWithoutSharedSpeechGroup": 79
+    },
+    {
+      "lines": 33,
+      "distinctLines": 23,
+      "groupsWithSpeech": 17,
+      "groupsWithMultipleSpeakers": 12,
+      "groupsWithThreeTurns": 4,
+      "mutualFriendPairs": 85,
+      "friendPairsWithoutSharedSpeechGroup": 68
+    },
+    {
+      "lines": 44,
+      "distinctLines": 27,
+      "groupsWithSpeech": 23,
+      "groupsWithMultipleSpeakers": 15,
+      "groupsWithThreeTurns": 4,
+      "mutualFriendPairs": 95,
+      "friendPairsWithoutSharedSpeechGroup": 73
+    }
+  ]
+}

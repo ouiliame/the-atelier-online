@@ -93,7 +93,7 @@ const task=async(memory={},overrides={})=>reply(s,card,memory,cue(s,card),{
 })
 const memory={lastSaid:now-4200,acted:true,nextThought:now+5000}
 await task(memory)
-assert.deepEqual(answers,[{to:'guest',gid:group,replyTo:1,text:said,nonce:'reply-1'}])
+assert.deepEqual(answers,[{to:'guest',gid:group,audience:['guest','two'],replyTo:1,text:said,nonce:'reply-1'}])
 assert.equal(memory.answered,1)
 assert(!JSON.stringify(memory).includes('remember'))
 for(const change of [
@@ -140,7 +140,7 @@ const silentRoom=(id='one',age=0)=>{
  await Promise.all([wait('one',6700),wait('two',6700)])
  assert.equal(greetings.length,1)
  assert.equal(greetings[0].to,'guest')
- assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{welcome:true,place:'press'}])
+ assert.deepEqual(calls,[{welcome:true,place:'press',facts:{collaborators:[{name:'Uma',doing:undefined,friends:false,publishedTogether:false}]}}])
  assert(a.stay)
  delete b.welcome
  await wait('two',65000);await wait('two',72000)

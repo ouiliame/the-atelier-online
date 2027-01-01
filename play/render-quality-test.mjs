@@ -2,8 +2,42 @@
 // and when a device has earned more or fewer pixels.
 import assert from 'node:assert/strict'
 import {quality,levels} from '../viewer/game/quality.js'
+import {graphicsProfiles,normalizeGraphics,graphicsQuality} from '../viewer/game/graphics-quality.js'
 import {occluder} from '../viewer/game/occlusion.js'
 import * as T from '../atelier/viewer/node_modules/three/build/three.module.js'
+
+{
+ assert.deepEqual(graphicsProfiles,['auto','performance','high','ultra'])
+ for(const stale of [null,42,undefined,'constructor','cinema',{}])assert.equal(normalizeGraphics(stale),'auto')
+ const profiles=['performance','auto','high','ultra']
+ for(const [w,h,dpr,phone] of [[1440,900,2,false],[1920,1080,1,false],[390,844,3,true],[844,390,3,true]]){
+  const preset=id=>graphicsQuality(id,w,h,dpr,phone,8192)
+  const {ratio,ceiling}=preset('auto')
+  assert.equal(ratio,Math.min(dpr,2,Math.sqrt((phone?1450000:2540000)/(w*h))),'Auto preserves the original pixel budget')
+  assert.equal(ceiling,3)
+  let last=0
+  for(const id of profiles){
+   const p=preset(id)
+   assert.ok(p.ratio>last,id+' sharpens common displays')
+   last=p.ratio
+   assert.equal(p.detail,id==='ultra')
+   const adaptive=quality(null,{ceiling:p.ceiling})
+   assert.ok(adaptive.level<=p.ceiling,'respect '+id+' on frame one')
+   // Keep moving past the nine-second cooldown between increases.
+   for(let t=0;t<800;t++)adaptive.note(5,16,t*16)
+   assert.equal(adaptive.level,p.ceiling,'fast GPUs can reach '+id)
+   for(let t=800;t<900;t++)adaptive.note(90,90,t*90)
+   assert.ok(adaptive.level<p.ceiling,'even '+id+' backs off on a slow GPU')
+  }
+ }
+ assert.equal(graphicsQuality('ultra',1440,900,2,false,8192).ratio,2,'full 2x on a Retina laptop')
+ for(const id of profiles){
+  const max=graphicsQuality(id,7680,100,2,false,4096)
+  assert.ok(max.ratio*7680<=4096,'ultrawide stays within the GPU side limit')
+  const {ratio}=graphicsQuality(id,1024,1366,3,true,8192)
+  assert.ok(Math.floor(1024*ratio)*Math.floor(1366*ratio)<=2600000,'tablet holds to a mobile budget')
+ }
+}
 
 {
  // Replay a device: GPU cost follows pixels. Count changes of level.

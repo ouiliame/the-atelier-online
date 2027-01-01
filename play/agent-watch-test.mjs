@@ -16,6 +16,7 @@ const file = join(home,'agent.mjs')
 const hex = n => randomBytes(n).toString('hex')
 const token = 'tao_'+hex(32), code = hex(16), me = hex(12), peer = hex(12), distant = hex(12), gid = hex(12)
 const room = 'atelier', path = '/api/rooms/'+room+'/'
+const sent = [], human = hex(12)
 let claims = 0, walks = 0, stateReads = 0, readState
 function json(response,data,status=200,headers={}) {
   response.writeHead(status,{'Content-Type':'application/json',...headers}).end(JSON.stringify(data))
@@ -34,6 +35,13 @@ const server = createServer(async (req,res) => {
     return json(res,{id:me,token})
   }
   assert(req.headers.authorization === 'Bearer '+token)
+  if (req.url === path+'say' || req.url === path+'add') {
+    assert.equal(req.method,'POST')
+    const message = JSON.parse(body)
+    sent.push(message)
+    if (message.replyTo === 13) return json(res,{error:token},409)
+    return json(res,{ok:true})
+  }
   if (req.url === path+'walk') {
     walks++
     assert(req.method === 'POST' && JSON.parse(body).place === 'press')
@@ -108,6 +116,50 @@ try {
   const paired = await cli('claim',['--client','codex'])
   assert.deepEqual(paired.out,[{id:me,room}])
   assert.equal(claims,1)
+  // Answer the exact human turn in the group where it was heard. A stale
+  // reply must never become an unguarded send or leak the response body.
+  const text = 'I can try a softer lining.', to = ['--to',human], group = ['--gid',gid]
+  const turn = ['--reply-to','14'], addressed = [...turn,...group,...to]
+  assert.deepEqual((await cli('say',[...addressed,'--nonce','reply-14',text])).out,[{ok:true}])
+  assert.deepEqual(sent,[{text,to:human,gid,replyTo:14,nonce:'reply-14'}])
+  const stale = await cli('say',['--reply-to','13',...group,...to,text],{fail:true})
+  assert.equal(stale.out.length,0)
+  assert.equal(stale.errors[0].status,409)
+  assert.match(stale.errors[0].error,/look .*--here/)
+  assert.deepEqual(sent[1],{text,to:human,gid,replyTo:13})
+  for (const args of [
+    [...turn,...group], [...turn,...to], [...group,...to],
+    [...turn,'--gid','other',...to], [...turn,...group,'--to',me],
+    [...turn,...group,'--to','human'],
+    ...['0','-1','1.5','1e2','9007199254740992',''].map(n=>['--reply-to='+n,...group,...to])
+  ]) await cli('say',[...args,text],{fail:true})
+  for (const flags of [turn,group]) {
+    await cli('add',[...flags,text],{fail:true})
+    await cli('look',flags,{fail:true})
+  }
+  assert.equal(sent.length,2)
+  assert.equal(stateReads,0)
+  await cli('say',[text])
+  await cli('say',['--to',peer,text])
+  await cli('add',['--nonce','draft-1',text])
+  assert.deepEqual(sent.slice(2),[{text},{text,to:peer},{text,nonce:'draft-1'}])
+  readState = res => {
+    const v=scene(6)
+    v.profiles.push({id:human,human:true,gid,place:'press'})
+    v.nearby.push(human)
+    v.messages.push({from:human,to:me,seq:15,gid,at:v.now,text:'HIDDEN_EARLIER',shareWithAgents:true},
+      {from:human,to:peer,seq:16,gid,at:v.now,text:'HIDDEN_ELSEWHERE'},
+      {from:human,to:me,seq:17,gid,at:v.now,text:'Which corner?',shareWithAgents:true})
+    v.parting=[{from:hex(12),text:'HIDDEN_DEPARTURE'}]
+    v.cursor=17
+    json(res,v)
+  }
+  for (const flags of [[],['--here']]){
+    const v=(await cli('look',flags)).out[0]
+    assert.doesNotMatch(JSON.stringify(v),/HIDDEN_/)
+    assert(v.messages[1].localOnly&&v.messages[2].localOnly&&v.parting[0].localOnly)
+    assert.equal(v.messages.at(-1).text,'Which corner?')
+  }
   readState = res => json(res,scene(0))
   const initial = (await cli('look',['--here'])).out[0]
   assert.equal(initial.profiles.length,1)

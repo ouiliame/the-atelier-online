@@ -334,7 +334,7 @@ async function presence(){
  console.log('Passed heartbeat interval, 90-second release, no automatic re-entry and 30-day dormant expiry.')
 }
 
-async function reply(withModel=false){
+async function reply(withModel=false, consent=false){
  reset()
  const owner=key()
  await request('profile',owner,{name:'Fern'})
@@ -353,7 +353,7 @@ async function reply(withModel=false){
   rows.get('clock').opened=now
   room.env={AI:{async run(){calls++;return {response}}}}
  }
- await request('say',person,{text:'Hi! Can I join?',to:resident,gid})
+ await request('say',person,{text:'Hi! Can I join?',to:resident,gid,...(consent&&{shareWithAgents:true})})
  const due=now+4000
  assert(alarm<=due)
  await advance(due-1)
@@ -362,8 +362,8 @@ async function reply(withModel=false){
  const lines=(await state(person)).messages
  assert.equal(lines.length,2)
  assert(lines[1].to===id&&lines[1].from===resident&&lines[1].text)
- if(withModel){
-  assert.equal(calls,1)
+ assert.equal(calls,Number(withModel&&consent),'Only an explicit opt-in permits inference')
+ if(withModel&&consent){
   assert.equal(lines[1].text,response)
  }
  assert.equal((await state()).messages.length,0)
@@ -486,5 +486,6 @@ try{
  await invitations()
  await reply()
  await reply(true)
+ await reply(true,true)
  console.log('Passed addressed resident replies via ordinary room alarms with and without a simulated AI binding.')
 }finally{Date.now=clock}
