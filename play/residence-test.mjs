@@ -137,7 +137,7 @@ function checkJournal(report){
  for(const e of report.events){
   assert(Number.isSafeInteger(e.seq)&&e.seq>last&&e.seq<=report.latest)
   assert(e.at>=time&&e.at<=now&&e.at>=now-7*day)
-  assert(['move','met','friend','project','said','part','activity','club','skill','residence'].includes(e.kind))
+  assert(['move','met','friend','project','said','part','activity','club','skill','residence','craft'].includes(e.kind))
   assert(e.place===null||placesById.has(e.place))
   assert(typeof e.text==='string'&&Array.isArray(e.names)&&!('ids' in e))
   assert(!e.source||['routine','visit'].includes(e.source),'No AI in this test')

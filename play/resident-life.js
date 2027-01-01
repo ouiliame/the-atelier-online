@@ -1,6 +1,8 @@
 // Decide one turn. Timing, credential checks, physical movement and writes
 // belong to the room. Nothing here reads a clock or retains mutable state.
 import {places,near,positionAt} from '../viewer/game/town.js'
+import {takeable} from './unfinished.js'
+import {person,shelf,strengths} from './handoff.js'
 
 const sites=places.filter(site=>site.id!=='entry')
 const pacific=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',hourCycle:'h23'})
@@ -42,6 +44,7 @@ function destination(s,p,now,n=1){
   if(close.length)choices=close
   else if(occupied.length)choices=occupied
  }
+ const wanted=pieceReady(r,now)?new Map(reachable(s,p,now).map(({piece,fit})=>[piece.place,fit]).reverse()):null
  const hour=Number(pacific.format(now))
  const usual=hour<6?'tea':hour<10?'kitchen':hour<13?'studio':hour<15?'tea':hour<18?'press':hour<20?'music':hour<22?'salon':'table'
  const preferred=r.routine==='maker'?['studio','press']:r.routine==='social'?['table','salon']:['tea','salon']
@@ -53,7 +56,7 @@ function destination(s,p,now,n=1){
   const alone=here.length===1
   let score=seed(p.id+'/'+site.id+'/'+r.step)%24
   if(site.id===usual)score+=15
-  if(r.intent?.place===site.id&&r.intent.until>now&&s.projects.some(x=>x.completedAt&&x.gid===r.intent.gid))score+=78
+  if(r.intent?.place===site.id&&r.intent.until>now&&shelf(s).some(x=>x.completedAt&&x.gid===r.intent.gid))score+=78
   // Take a project into a meeting while the collaborators are together.
   // Vary the destination so the same friends can meet someone new.
   if(site.id==='conference'&&now-r.since>600000){
@@ -67,6 +70,8 @@ function destination(s,p,now,n=1){
   if(preferred.includes(site.id))score+=10
   if(p.interests.some(t=>interests[site.id]?.test(t)))score+=12
   if(site.id===r.lastPlace)score-=26
+  // Someone left work there. Go sooner when it needs what you practice.
+  if(wanted?.has(site.id))score+=wanted.get(site.id)?34:16
   if(here.some(q=>friends(p,q)))score+=14
   // Repeat collaborations pull regulars back. Don't make the busiest
   // clique the automatic winner on every visit.
@@ -77,7 +82,7 @@ function destination(s,p,now,n=1){
   if(n===1){
    if(alone)score+=44
    else if(here.length)score+=r.routine==='social'?15:6
-   if(here.some(q=>!r.met?.[q.id]))score+=7
+   if(here.some(q=>!r.met?.[q.id]?.visits))score+=7
   }
   score-=Math.max(0,here.length+n-3)*13
   if(score>highest){highest=score;best=site}
@@ -322,6 +327,49 @@ function projectLine(s,p,parts){
  const rows=continuations[p.place]
  const prior=parts.length===2&&rows.find(row=>row[0]===parts[1].text)
  return (prior||pick(rows))[parts.length-1]
+}
+
+// Residents leave a prepared opening when nobody is around to share it, and
+// pick up what others left. A dropped draft is never published for them.
+const asks={
+ table:[['Needs someone to add a surprise.','planning'],['Needs someone to write the last line.','focus']],
+ studio:[['Needs someone to invent a tool that solves it.','making'],['Needs someone to name it and plan a first test.','planning']],
+ salon:[['Needs someone to describe the first demo.','making'],['Needs someone to plan what the audience can try.','hosting']],
+ tea:[['Needs someone to add one unexpected ingredient.','care'],['Needs someone to name the blend and say when to serve it.','hosting']],
+ press:[['Needs someone to pick a color and a material.','making'],['Needs someone to give it a finishing detail.','making']],
+ conference:[['Needs someone to split up the work.','planning'],['Needs someone to say when and where to start.','hosting']]
+}
+const pieceReady=(r,now)=>now-(r.pieceAt||0)>=600000&&now-r.since>=90000
+// Leave new work alone for a while so a visitor can find it. Then the person
+// whose skill it needs goes first, and an earlier author goes last.
+function reachable(s,p,now){
+ return takeable(s.pieces||[],person(s,p),strengths(p)).filter(({piece,fit})=>
+  now-piece.touched>=(piece.parts.some(x=>x.id===p.id)?2700000:fit?720000:1500000))
+}
+export function pieceTurn(s,p,now){
+ const r=p.resident
+ if(!r||!p.place||p.place==='entry'||p.trip||p.doing||r.hereUntil>now||now-r.arrived<20000)return
+ if(s.plans.some(v=>v.gid===p.gid)||s.projects.some(q=>q.gid===p.gid&&!q.completedAt)||!pieceReady(r,now))return
+ const found=reachable(s,p,now).find(({piece})=>piece.place===p.place)?.piece
+ const turn=fields=>{r.pieceAt=now;return {action:'piece',delay:20000,...fields}}
+ const ask=asks[p.place]
+ if(found){
+  const step=found.parts.length,rows=(themes[p.place]||[]).filter(row=>found.parts.every((part,i)=>row[i]===part.text))
+  // Nothing prepared fits a visitor's piece. Only a model that has read it
+  // may answer. Without one it keeps waiting for somebody who can.
+  const text=rows.length?rows[seed(found.id)%rows.length][step]:undefined
+  const [next,needs]=step<2?ask?.[step]||['Needs someone to add the finishing touch.']:[]
+  return turn({op:'continue',id:found.id,step,text,...(next&&{next}),...(needs&&{needs})})
+ }
+ if(!ask||now-r.arrived<75000||now-(r.leftAt||0)<2700000||s.profiles.some(q=>q!==p&&q.place===p.place))return
+ // Keep half of each place's room for visitors.
+ const open=(s.pieces||[]).filter(x=>!x.finishedAt)
+ if(open.filter(x=>x.place===p.place).length>=2||open.some(x=>x.parts[0].id===p.id))return
+ const used=new Set([...open,...shelf(s)].map(x=>x.parts[0]?.text))
+ const rows=themes[p.place].filter(row=>!used.has(row[0]))
+ if(!rows.length)return
+ r.leftAt=now
+ return turn({op:'leave',text:rows[seed(p.id+'/'+r.step)%rows.length][0],next:ask[0][0],needs:ask[0][1]})
 }
 
 function chooseFriend(p,peers,project){

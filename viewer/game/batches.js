@@ -111,11 +111,11 @@ export function carve(meshes,limit){
  return pieces
 }
 
-export function blocks(model,renderer,{limit=4500,floor=null,outside=[],view:shared=null}={}){
+export function blocks(model,renderer,{limit=4500,floor=null,outside=[]}={}){
  const root=new T.Group()
  root.name='Room blocks'
  const groups=new Map(),kinds=new Map(),watched=[],leaves=[],crowds=[]
- const view=shared||occluder()
+ const view=occluder()
  model.updateMatrixWorld(true)
  model.traverseVisible(o=>{
   if(!o.isMesh||within(o,floor)||o.material.name==='rug')return
@@ -144,7 +144,7 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[],view:sha
   const a=o.instanceMatrix.array
   let crowd=crowds.find(c=>c.parts[0].o.parent===o.parent&&c.parts[0].o.count===o.count&&c.parts[0].o.instanceMatrix.array.every((v,i)=>v===a[i]))
   if(!crowd)crowds.push(crowd={parts:[],shape:new T.Box3(),boxes:[],version:-1,world:new T.Matrix4(),last:''})
-  crowd.parts.push({o,mesh,layers:o.layers});crowd.shape.union(o.geometry.boundingBox)
+  crowd.parts.push({o,mesh});crowd.shape.union(o.geometry.boundingBox)
   o.layers=unseen
   root.add(mesh)
  }
@@ -321,7 +321,7 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[],view:sha
    if(face.getArea()>.008*face.getMidpoint(c).distanceToSquared(middle))for(const p of t)ground.push(p.x,p.y,p.z)
   }
  }
- const walls=()=>shared||view.set([...ground,...Array.from(groups.values()).flatMap(g=>g.faces||[])])
+ const walls=()=>view.set([...ground,...Array.from(groups.values()).flatMap(g=>g.faces||[])])
  walls()
  model.add(root);root.updateMatrixWorld(true)
  const beyond=outside.map(mesh=>{
@@ -338,7 +338,7 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[],view:sha
  }
  // Null shows everything, for the sun's shadow and the contact map.
  function cull(camera,mirror=false,open=false){
-  if(camera&&!shared)look(camera,mirror,open)
+  if(camera)look(camera,mirror,open)
   for(const o of leaves)o.mesh.visible=!camera||sees(o.box)
   // Daylight in a one-pixel gap beside a window frame is easy to notice.
   for(const o of beyond)o.mesh.visible=!camera||sees(o.box,4)
@@ -358,7 +358,6 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[],view:sha
    crowd.last=pick
   }
  }
- // Hand every mesh back to the tree, ready to be gathered again.
  // Branches of the tree with nothing left to draw. Hiding them for the
  // length of a pass saves the renderer a visit to a thousand empty nodes.
  const bare=[]
@@ -375,14 +374,7 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[],view:sha
   empty(model)
  }
  const rest=on=>{for(const o of bare)o.visible=!on}
- function dispose(){
-  root.removeFromParent()
-  for(const {mesh} of leaves)mesh.geometry.dispose()
-  for(const {paint} of groups.values())paint?.material.dispose()
-  for(const {parts} of crowds)for(const {o,mesh,layers} of parts){o.layers=layers;mesh.dispose()}
-  for(const s of watched)s.o.layers=s.layers
- }
- return {root,leaves,sync,cull,look,view,sees:view.sees,prune,rest,dispose}
+ return {root,leaves,sync,cull,look,sees:view.sees,prune,rest}
 }
 
 // Wrap the renderer once, so shadow, mirror and contact passes agree on

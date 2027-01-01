@@ -178,7 +178,7 @@ export async function openRoom(canvas,progress){
  // A settled plate is kept and studied, so it draws everything in frame. The
  // shortcut behind walls, good to a few pixels, is for a moving camera.
  let studied=true
- const show=(lens,mirror)=>{solid.cull(lens,mirror,studied);annex?.cull(lens,mirror)}
+ const show=(lens,mirror)=>solid.cull(lens,mirror,studied)
  const away=[],machinery=[],ball=new T.Sphere()
  for(const group of cast.groups)group.traverse(o=>{
   if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||!o.frustumCulled||o.geometry.attributes.position.usage===T.DynamicDrawUsage)return
@@ -190,35 +190,10 @@ export async function openRoom(canvas,progress){
  let known=-1,stale=0
  const settle=model.updateMatrixWorld
  model.updateMatrixWorld=function(force){if(force)settle.call(this,force)}
- // Things made by residents are few triangles in many small parts. Gather all
- // of them into two or three draws, once per change rather than per frame.
- const workshop=new T.Group(),made=new Map()
- workshop.name='Made here';model.add(workshop)
- let annex=null,remade=false
- // Meshes in room metres, or null to take a piece away. To move one, change
- // its transform and pass it again. Several calls before a frame cost one.
- function craft(id,object){
-  if(made.has(id))made.get(id).removeFromParent()
-  made.delete(id)
-  if(object){
-   prep(object)
-   object.traverse(o=>{if(o.isMesh)o.castShadow=![o.material].flat().some(m=>m.transparent)})
-   made.set(id,object);workshop.add(object)
-  }
-  remade=true;revision++
- }
  function refresh(){
-  if(remade){
-   remade=false
-   const old=annex
-   old?.dispose()
-   settle.call(model)
-   annex=made.size?blocks(workshop,renderer,{view:solid.view}):null
-   renderer.shadowMap.needsUpdate=true
-  }
   if(known===revision&&++stale<20)return
   known=revision;stale=0
-  settle.call(model);solid.sync();annex?.sync();show(null);solid.prune()
+  settle.call(model);solid.sync();show(null);solid.prune()
  }
  present(renderer,(world,lens)=>{
   if(world!==scene)return
@@ -265,7 +240,7 @@ export async function openRoom(canvas,progress){
  function draw(seconds,moving,dueling,printed,world,blend=1){
   if(dueling!==sparring){sparring=dueling;light.stage(sparring);revision++}
   camera.updateMatrixWorld();water.update(seconds,camera);if(!afterHours)cast.pose(seconds,camera)
-  collection(world?.placed,camera)
+  collection(world?.placed,camera,world?.bulbs)
   print?.(seconds,printed,world,camera)
   const shading=blinds(world?.shades,seconds)
   if(pieces.sync(world?.props,seconds)||shading){renderer.shadowMap.needsUpdate=true;revision++}
@@ -293,5 +268,5 @@ export async function openRoom(canvas,progress){
  try{await Promise.race([renderer.compileAsync(scene,camera),new Promise(r=>setTimeout(r,6000))])}catch{}
  renderer.setRenderTarget(null)
  understudy.root.removeFromParent();linear.dispose()
- return {craft,hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
+ return {prep,touch(){renderer.shadowMap.needsUpdate=true;revision++},hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
 }
