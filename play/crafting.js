@@ -113,6 +113,17 @@ function rest(state,o,place,spot){
  o.offer=null;delete o.borrowed
  return true
 }
+// With every surface full, someone else's work still needs a safe place. Try
+// a workbench with room, then the owner's own hands. Never drop it.
+function park(state,o,leaving){
+ if(rest(state,o))return true
+ const bench=order.find(p=>onBench(state,p).filter(q=>q!==o).length<caps.bench)
+ if(bench)o.where={at:'bench',place:bench}
+ else if(o.owner&&o.owner!==leaving&&!held(state,o.owner))o.where={at:'hands',who:o.owner}
+ else return false
+ o.offer=null;delete o.borrowed
+ return true
+}
 const onBench=(state,place)=>state.objects.filter(o=>o.where.at==='bench'&&o.where.place===place)
 
 // Bring the state up to now. The room calls this on every read, so a late
@@ -168,7 +179,7 @@ export function settle(old,now,present=()=>true){
 }
 function putBack(state,o,events,now){
  const who=o.where.who
- if(!rest(state,o))return end(state,o,'retired',now)
+ if(!park(state,o,who))return end(state,o,'retired',now)
  o.touched=now;events.push(event(o,'returned',who,now))
 }
 // The next moment something changes by itself, for the room's alarm.
@@ -377,7 +388,7 @@ function enjoy(state,o,me,now,done,no){
 export function forgetMaker(old,id){
  const touched=o=>o.owner===id||o.makers.some(m=>m.id===id)||o.gifts?.some(g=>g.from.id===id||g.to.id===id)||o.where?.who===id||o.added===id||o.offer?.to===id||o.stints?.some(t=>t.who===id)||o.had?.[id]||o.game&&[o.game.a,o.game.b].includes(id)
  if(!old.objects.some(touched)&&!old.archive.some(touched))return old
- const state=structuredClone(old)
+ const state=structuredClone(old),homeless=[]
  state.archive=state.archive.filter(a=>!a.makers.some(m=>m.id===id))
  state.objects=state.objects.filter(o=>{
   o.makers=o.makers.filter(m=>m.id!==id);o.stints=o.stints.filter(t=>t.who!==id)
@@ -389,11 +400,13 @@ export function forgetMaker(old,id){
   if(o.owner===id)o.owner=o.makers[0]?.id
   if(!o.owner)return false
   if(o.where.who===id){
-   return rest(state,o)
+   if(!park(state,o,id))homeless.push(o)
+   return true
   }
   if(o.where.who===o.owner)delete o.borrowed
-   return true
+  return true
  })
+ for(const o of homeless)end(state,o,'retired',o.touched)
  return state
 }
 
