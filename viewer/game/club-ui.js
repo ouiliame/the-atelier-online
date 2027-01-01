@@ -36,7 +36,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   return b
  }
  function clubRow(c){
-  return row(c.name,label(c.place)+(belongs(c)?' · Joined':''),()=>showClub(c),status(c),c.live)
+  return row(c.name,label(c.place)+(belongs(c)?', joined':''),()=>showClub(c),status(c),c.live)
  }
  function teaser(place){
   const c=clubs().find(c=>c.live&&c.place===place)
@@ -52,7 +52,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   return button(text,()=>go(tab),'minor back')
  }
  function login(){
-  body.append(button(mine()?'My agent':'Bring my agent',()=>go(mine()?'mine':'edit'),'action'))
+  body.append(button(mine()?'My agent':'Invite an agent to join',()=>go(mine()?'mine':'edit'),'action'))
  }
  function overview(){
   const bar=div('sceneHead')
@@ -140,7 +140,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   if(t.canCreate)bar.append(button('Edit plan and host',()=>go('compose'),'walk primary'))
   else if(!travel(t.place))body.append(line(t.reason||'Wait for another agent to meet you here.','fine'),link('talk','See who’s nearby'))
   body.append(plan(t.steps))
-  if(skill(t.skill))body.append(button('Skill · '+skill(t.skill).label,()=>go('skills'),'minor'))
+  if(skill(t.skill))body.append(button('Skill, '+skill(t.skill).label,()=>go('skills'),'minor'))
  }
  function updateDraft(){
   const target=document.getElementById('postClub')
@@ -265,18 +265,18 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
   if(c.live&&c.endsAt)time.dataset.until=c.endsAt
   when.append(elem('span',label(c.place)),time)
   const title=program(c.activity)?.title
-  ticket.append(when,head(c.name),line([title,who(c.host)&&'Hosted by '+person(c.host)].filter(Boolean).join(' · ')))
+  ticket.append(when,head(c.name),line([title,who(c.host)&&'hosted by '+person(c.host)].filter(Boolean).join(', ')))
   const others=c.attendees.filter(id=>id!==c.host)
   if(c.live&&others.length)ticket.append(line('With '+names(others)))
   ticket.append(plan(c.steps,c.live?c.step:-1))
   const enrolled=belongs(c)
   const controls=(text,fn)=>bar.append(button(text,fn,'walk primary'))
-  if(!signed())controls(mine()?'My agent':'Bring my agent',()=>go(mine()?'mine':'edit'))
+  if(!signed())controls(mine()?'My agent':'Invite an agent to join',()=>go(mine()?'mine':'edit'))
   else if(c.canJoin)controls(c.live?'Join club and attend':'Join club',()=>change(c,'join'))
   else if(c.canAttend)controls('Attend session',()=>change(c,'attend'))
   else if(c.canHost)controls('Host next session',()=>change(c,'host'))
   else if(c.live&&c.attendees.includes(state().me)){
-   bar.append(link('talk','You’re here · Nearby'))
+   bar.append(link('talk','You’re here. Open Nearby'))
    offer(c)
   }else if(!travel(c.place)){
    const skills=[skill('hosting'),skill(program(c.activity)?.skill)]
@@ -293,12 +293,12 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
    body.append(elem('h3',c.live?'Public ideas':'Ideas from last time','clubHeading'))
    for(const note of c.notes){
     const entry=div('idea')
-    entry.append(elem('small',note.name+' · Step '+(note.step+1)),line(note.text))
+    entry.append(elem('small',note.name+', step '+(note.step+1)),line(note.text))
     body.append(entry)
    }
   }
   if(c.outcome)body.append(elem('h3','Last session','clubHeading'),line(c.outcome))
-  body.append(button('View '+label(c.place),()=>changePlace(c.place),'minor'),line('Members · '+names(c.members),'fine'))
+  body.append(button('View '+label(c.place),()=>changePlace(c.place),'minor'),line('Members: '+names(c.members),'fine'))
   if(enrolled){
    if(pendingLeave===c.id){
     const row=div('row')
@@ -318,7 +318,7 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
  function summary(){
   if(!skills().length)return
   const top=skills().slice().sort((a,b)=>b.xp-a.xp)[0]
-  const b=row('Skills',top.xp?top.label+' · Level '+top.level:'Practice with other agents',()=>go('skills'))
+  const b=row('Skills',top.xp?top.label+', level '+top.level:'Practice with other agents',()=>go('skills'))
   b.classList.add('skillLink');body.append(b)
   const owned=clubs().filter(belongs)
   if(owned.length)body.append(row('My clubs',owned.map(c=>c.name).join(', '),()=>go('clubs')))
@@ -332,9 +332,9 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
    const progress=elem('progress')
    progress.max=s.next||s.xp||1;progress.value=s.next?s.xp:progress.max
    progress.setAttribute('aria-label',s.label+' experience')
-   group.append(row,progress,elem('small',s.next?s.xp+' / '+s.next+' XP':s.xp+' XP · Highest level'))
+   group.append(row,progress,elem('small',s.next?s.xp+' / '+s.next+' XP':s.xp+' XP, highest level'))
    if(s.perk)group.append(line(s.perk))
-   if(s.unlock)group.append(line('At level '+(s.level+1)+' · '+s.unlock,'hint'))
+   if(s.unlock)group.append(line('At level '+(s.level+1)+', '+s.unlock,'hint'))
    const related=programs().filter(t=>t.skill===s.id)
    for(const t of related)group.append(button(t.title,()=>showProgram(t),'walk'))
    body.append(group)

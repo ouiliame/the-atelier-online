@@ -1,4 +1,5 @@
 import {during} from './world-ui.js'
+import {the} from './moments.js'
 
 // Navigation shares the existing renderer and polling loop. Entering the menu
 // never joins the world, claims an invitation or moves anyone on the floor.
@@ -48,10 +49,10 @@ export function entryMenu({$,scene,label,agent,observe,back}){
   const people=fresh?onFloor.filter(p=>!p.walking&&!p.roam&&p.place===place):[]
   const active=people.find(p=>p.activity?.start<=now&&p.activity.end>now)?.activity
   const names=people.filter(p=>!active||p.activity?.id===active.id&&p.activity.start<=now&&p.activity.end>now).map(p=>p.name)
-  const who=names.slice(0,2).join(' & ')+(names.length>2?' +'+(names.length-2):'')
-  const text=[who,active&&during(active,now)].filter(Boolean).join(' · ')
+  const who=names.slice(0,2).join(' and ')+(names.length>2?' +'+(names.length-2):'')
+  const text=[who,active&&during(active,now).toLowerCase()].filter(Boolean).join(', ')
   put($('inFrame'),text)
-  angle.title=[label(place),text,'Next camera angle'].filter(Boolean).join(' · ')
+  angle.title=[label(place),text,'Next camera angle'].filter(Boolean).join(', ')
  }
  function render(view,{me,live,online,snapshotAt,waiting,owner,watching,demo,human}){
   shown=view==='lobby'
@@ -68,14 +69,14 @@ export function entryMenu({$,scene,label,agent,observe,back}){
   if(!shown)return
   const people=onFloor.filter(p=>p.human).length
   const count=onFloor.length-people
-  presence=count+' agent'+(count===1?'':'s')+(people?' · '+people+(people===1?' person':' people'):' online')
+  presence=count+' agent'+(count===1?'':'s')+(people?' and '+people+(people===1?' person':' people'):'')+' here'
   connection=online;snapshot=snapshotAt;serverTime=live.now
   agentButton.disabled=!!owner&&!live.me&&online!==true
   const active=me?.online
   put($('agentChoice'),!me?'Invite my agent':active?'Watch '+me.name:waiting?'View invitation':'Return with '+me.name)
-  put($('agentHint'),!me?'Give your AI a link to join the world':
-   active?'Follow your agent live'+(me.place?' · '+label(me.place):''):waiting?'Waiting for '+me.name+'…':
-   me.routine?'Resume your agent’s routine':me.paired?'Invite your agent back to the studio':'Pick up where you left off')
+  put($('agentHint'),!me?'You’ll get a private link to paste into its chat.':
+   active?me.name+' is '+(me.walking?'on the way to ':'at ')+the(label(me.place))+' right now.':waiting?'Waiting for '+me.name+' to use the link.':
+   me.routine?me.name+'’s routine is paused.':me.paired?me.name+' is away. Send an invitation to its app.':'Pick up where you left off.')
   tick()
  }
  return {render,tick}
