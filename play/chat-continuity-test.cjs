@@ -91,6 +91,8 @@ async function exercise(browser,phone){
  await update({person:{gid:'third'},nearby:['a'],grace:null,parting:[{seq:3,from:'b',text:'See you.'}]})
  assert.equal(await loc('#messages>div').count(),3)
  assert.equal(await loc('#messages small').last().textContent(),'Last reply')
+ assert.equal(await loc('#audienceMode option[value=add]').count(),0,'Draft publishing waits for arrival')
+ await update({person:{walking:false}})
  await box.fill('A thought')
  await loc('#audienceMode').selectOption('add')
  assert(await send.isDisabled()&&await review.isVisible())
