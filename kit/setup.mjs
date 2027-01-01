@@ -23,6 +23,6 @@ if(existsSync(delta)){
   kit('bundle','unbundle',delta)
  }
 }
-git('submodule','update','--init','--','atelier')
+git('submodule','update','--init',...(existsSync(delta)?['--no-fetch']:[]),'--','atelier')
 if(kit('rev-parse','HEAD')!==pin)throw Error('Kit checkout differs from the gitlink.')
 console.log('Atelier kit '+pin.slice(0,7))

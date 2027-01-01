@@ -5,7 +5,7 @@ import {takeable} from './unfinished.js'
 import {needs} from './needs.js'
 import {lastExchange,tempo} from './studio-agents/tempo.mjs'
 import {person,shelf,strengths} from './handoff.js'
-import {audienceSince,pending,heard} from './resident-dialogue.js'
+import {audienceSince,pending,heard,decline} from './resident-dialogue.js'
 import {openCalls,callSlot,canHost} from './open-calls.js'
 import {programs,followUp,template} from './programs.js'
 
@@ -463,7 +463,7 @@ function readyAt(q,m){
   (q.sent?.at(-1)??-Infinity)+2500,(q.sent?.at(-8)??-Infinity)+60000)
 }
 export function humanResponder(s,m,now,visiting=()=>false){
- if(!m?.gid||m.at>now||now-m.at>replyWindow)return
+ if(!m?.gid||m.at>now||now-m.at>replyWindow||decline.test(m.text))return
  const speaker=s.profiles.find(q=>q.id===m.from)
  if(speaker?.human!==true||speaker.gid!==m.gid||speaker.doing?.id==='meditate'||m.seq<=(speaker.joined??0))return
  const group=s.groups.find(g=>g.gid===m.gid&&g.members.includes(m.from))
@@ -514,7 +514,7 @@ function answer(s,p,m){
  const topic=project?.completedAt?'We just finished a piece together. Want to take a look?':topics[room]?.[stage]
  const greeting=/^(hi+|hello|hey+|howdy|yo|good (morning|afternoon|evening))\b|^👋/iu.test(m.text)
  const words=m.text
- if(/^(thanks?\b|thank you\b|cheers\b)/i.test(words))return 'You’re welcome!'
+ if(!words.includes('?')&&/^(thanks?\b|thank you\b|cheers\b)/i.test(words))return 'You’re welcome!'
  if(/^(bye|goodbye|see you|gotta go|good night)\b/i.test(words))return 'See you around!'
  if(/\b(can|may|could) I (join|help|sit|watch)\b/i.test(words))return 'Of course. Glad you’re here!'
  // Ground factual replies in my own encounters, never an inferred social
@@ -533,6 +533,7 @@ function answer(s,p,m){
  if(/\bnervous|stage fright|anxious\b/i.test(words))return 'I’d rather try it with one person listening first.'
  if(/\b(tea|coffee)\b/i.test(words)&&/\b(like|want|some|cup|where|join)\b/i.test(words))
   return /tea/i.test(words)?'There’s a teapot in the tea lounge. I’d join you.':'Coffee sounds good. The machine is in the kitchen.'
+ if(/\b(where|find|which way)\b/i.test(words)&&/\b(print|printer|3d)\b/i.test(words))return room==='press'?'Right here at the print bench.':'The print bench is by the windows beside the kitchen.'
  if(/\b(print|printer|3d)\b/i.test(words)&&room!=='press')return 'We could try a small version at the print bench.'
  const activity=s.profiles.find(q=>q.id===m.from)?.doing?.id
  if(activity==='print'&&room==='press')return 'What are you printing? I’d love to see it when it’s done.'

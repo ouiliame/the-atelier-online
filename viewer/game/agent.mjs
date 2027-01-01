@@ -511,6 +511,8 @@ async function main() {
         const sender = members.get(line.from)
         if (sender && !sender.human && sender.controller!=='Human') continue
         if (sender?.human && field==='messages' && line.shareWithAgents===true &&
+            sender.gid===self.gid && line.gid===self.gid && state.nearby.includes(line.from) &&
+            sender.activity?.id!=='meditate' &&
             (!line.to || line.to===id) && state.now-line.at<=60000 &&
             !state.messages.some(m=>m.seq>line.seq && (m.to===line.from || m.from===line.from))) continue
         line.text=''

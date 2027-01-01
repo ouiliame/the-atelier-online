@@ -87,4 +87,12 @@ for(const change of [
  m.to=null
  assert.equal(humanResponder(s,m,due),b)
 }
+{
+ const {s,a,m}=room('music',"No thanks, I don't want to join you for tea.")
+ m.to=a.id
+ assert.equal(humanResponder(s,m,now),undefined)
+ assert.equal(humanReply(s,a,due),undefined)
+ m.text="Thanks, where's the print bench?"
+ assert.match(humanReply(s,a,due).text,/print bench/)
+}
 console.log('Resident replies passed for open and directed chat, shared activities, hearing, presence and timing.')

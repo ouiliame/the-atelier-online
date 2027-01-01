@@ -1,3 +1,7 @@
+// Both the local visitors and the hosted floor honor explicit refusals
+// before matching interests, showing a typing indicator or calling a model.
+export const decline=/\b(no thanks?|no thank you|not now|maybe later|leave me alone|give me (?:some )?space|don['’]?t (?:want|ask|invite|talk|interrupt)|rather not|let['’]?s skip|skip (?:the )?(?:tea|coffee|jam)|please stop|need (?:some )?quiet)\b|^(no|nah|nope|stop)[.! ,]*$/i
+
 // Per-line audience rules shared by hosted turn selection and inference.
 // Other people's conversations can continue while a question is pending.
 // If a new listener arrived, they never heard the older question. The

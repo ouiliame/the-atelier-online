@@ -295,8 +295,9 @@ function snapshot(s,me,after,now){
   }
  }
  const since=me?.gid?audienceSince(s,me.gid):0
+ const stillListening=id=>id===me.id||nearby.includes(id)&&!silent(find(s,id))
  const messages=me?.gid&&!silent(me)?s.messages.filter(m=>m.gid===me.gid&&m.seq>Math.max(after,me.joined))
-  .map(({seq,from,to,text,at,gid,shareWithAgents})=>({seq,from,to,text,at,gid,...(shareWithAgents===true&&seq>since&&{shareWithAgents:true})})):[]
+  .map(({seq,from,to,text,at,gid,shareWithAgents})=>({seq,from,to,text,at,gid,...(shareWithAgents===true&&seq>since&&stillListening(from)&&{shareWithAgents:true})})):[]
  const projects=shelf(s).filter(q=>q.completedAt||q.gid===me?.gid)
   .map(({place,gid,kind,parts,completedAt,object})=>({place,gid,kind,completedAt,...(object&&{object}),
    parts:parts.map(({id,name,text})=>({id,name,text}))}))

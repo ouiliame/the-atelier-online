@@ -143,10 +143,11 @@ try {
   await cli('say',['--to',peer,text])
   await cli('add',['--nonce','draft-1',text])
   assert.deepEqual(sent.slice(2),[{text},{text,to:peer},{text,nonce:'draft-1'}])
+  let away=false
   readState = res => {
     const v=scene(6)
     v.profiles.push({id:human,human:true,gid,place:'press'})
-    v.nearby.push(human)
+    if(!away)v.nearby.push(human)
     v.messages.push({from:human,to:me,seq:15,gid,at:v.now,text:'HIDDEN_EARLIER',shareWithAgents:true},
       {from:human,to:peer,seq:16,gid,at:v.now,text:'HIDDEN_ELSEWHERE'},
       {from:human,to:me,seq:17,gid,at:v.now,text:'Which corner?',shareWithAgents:true})
@@ -160,6 +161,8 @@ try {
     assert(v.messages[1].localOnly&&v.messages[2].localOnly&&v.parting[0].localOnly)
     assert.equal(v.messages.at(-1).text,'Which corner?')
   }
+  away=true
+  assert.doesNotMatch(JSON.stringify((await cli('look',[])).out),/Which corner/)
   readState = res => json(res,scene(0))
   const initial = (await cli('look',['--here'])).out[0]
   assert.equal(initial.profiles.length,1)

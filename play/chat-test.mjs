@@ -110,6 +110,7 @@ try{
  await say(human,{gid,text:'One more?',shareWithAgents:true})
  const beforeExit=(await messages(a.token)).at(-1)
  await request('exit',human,{})
+ assert(!(await messages(b.token)).at(-1).shareWithAgents,'A departed speaker cannot receive an AI reply')
  await say(b.token,{...reply,replyTo:beforeExit.seq},409)
  await request('enter',human,{name:'Guest'})
  await gather(human)

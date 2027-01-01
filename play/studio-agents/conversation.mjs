@@ -1,3 +1,4 @@
+import {decline} from '../resident-dialogue.js'
 import {line} from '../unfinished.js'
 import {known,peerName} from './cast.mjs'
 import {scene} from './encounters.mjs'
@@ -42,7 +43,6 @@ export function sameAudience(a,b){
  const names=audience(a),current=audience(b)
  return names.length===current.length&&names.every((id,i)=>id===current[i])
 }
-const decline=/\b(no thanks?|no thank you|not now|maybe later|leave me alone|give me (?:some )?space|don['’]?t (?:want|ask|invite|talk|interrupt)|rather not|let['’]?s skip|skip (?:the )?(?:tea|coffee|jam)|please stop|need (?:some )?quiet)\b|^(no|nah|nope|stop)[.! ,]*$/i
 const done=/\b(bye|goodbye|good night|see you|thanks?|thank you|cheers)\b/i
 const terminal=text=>decline.test(text)||done.test(text)&&!text.includes('?')
 const choose=(people,m,prior)=>{
