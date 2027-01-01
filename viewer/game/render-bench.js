@@ -140,6 +140,9 @@ window.bench={
  },
  loaded,views:Object.keys(views),
  async ready(){await warm(20);await settle(2500);await warm(query.get('look')?700:30);return true},
+ world:()=>sceneRoot,THREE:T,anchors,benches,
+ // Put the cast to work, to see hands and props beside the furniture.
+ busy(rows){for(const [i,[place,slot,id]] of rows.entries())Object.assign(people[i],{place,slot,activity:{id,start:Date.now()-4000,end:Date.now()+6e4}});sync()},
  async view(name){override=views[name]||name;await warm(12);frame();return stats([frame()])},
  // One cold plate per view: what a cut or the first frame of a move costs.
  async still(){
