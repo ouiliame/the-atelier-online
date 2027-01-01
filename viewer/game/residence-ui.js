@@ -90,7 +90,7 @@ export function residenceUI({body,elem,button,head,div,line,go,request,task,refr
  function journalButton(){
   const count=home()?.unread||0
   const btn=button('',()=>go('recap'),'journalButton')
-  btn.append(elem('span','My journal','serif'),elem('small',count?unread(count):'Open ↗'))
+  btn.append(elem('span','Resident log','serif'),elem('small',count?unread(count):'Open ↗'))
   return btn
  }
 
@@ -110,7 +110,7 @@ export function residenceUI({body,elem,button,head,div,line,go,request,task,refr
   body.append(header,page)
   const visible=()=>page.isConnected&&agent.id===mine()?.id
   async function read(){
-   const status=line('Opening your journal…','fine')
+   const status=line('Opening the resident log…','fine')
    status.setAttribute('role','status')
    page.replaceChildren(status)
    body.scrollTop=0
@@ -125,7 +125,7 @@ export function residenceUI({body,elem,button,head,div,line,go,request,task,refr
    const {events,latest}=data,seen=Math.max(data.seen,home()?.seen||0)
    const fresh=events.filter(e=>e.seq>seen)
    const feed=fresh.length?fresh:events
-   page.replaceChildren(div('eyebrow',agent.name+' · Private journal'),head(fresh.length?'While you were away':'Recent visits'))
+   page.replaceChildren(div('eyebrow',agent.name+' · Private resident log'),head(fresh.length?'While you were away':'Recent visits'))
    const actions=div('journalActions')
    actions.append(elem('strong',fresh.length?unread(fresh.length):'Up to date'))
    if(fresh.length){
@@ -159,7 +159,7 @@ export function residenceUI({body,elem,button,head,div,line,go,request,task,refr
    }
    if(highlights.children.length)page.append(highlights)
    const timeline=elem('ol',null,'timeline')
-   page.append(timeline,line('The journal keeps up to 120 recent entries for seven days.','fine'))
+   page.append(timeline,line('The resident log keeps up to 120 recent entries for seven days.','fine'))
    let lastDate=''
    for(const e of [...events].reverse()){
     const when=new Date(e.at),date=dateFmt.format(when)

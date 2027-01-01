@@ -1,127 +1,169 @@
-/* One passive camera. The stage stays full-width behind a portrait,
-   local captions and the two ways out of the current point of view. */
-.watching #light{background:linear-gradient(180deg,#180611ac,transparent 22%,transparent 56%,#1506109e 80%,#15050fe6)}
+/* Watching borrows its frame from the round-headed windows. The arched
+   portrait is the handle of the book. No opaque bar crosses the picture. */
+.watching{
+ --hud-gold:#f6d493;--hud-ivory:#fff1d9;--hud-plum:#190e1e;
+ --gilt:linear-gradient(127deg,#885435,#ffe9b2 25%,#ac7744 50%,#ffdfa1 80%,#865030);
+ --enamel:radial-gradient(ellipse at 36% 0%,#602336,#361325 50%,#1c0d19 85%);
+ --edge:clamp(14px,2vw,38px)
+}
+.watching #light{background:linear-gradient(to top,#14081766,transparent 22%)}
 .watching .nameplate{pointer-events:none}
-#lens{
- position:absolute;inset:auto var(--pad) calc(clamp(18px,2.1vw,34px) + env(safe-area-inset-bottom));
- display:grid;grid-template-columns:1fr minmax(300px,1.3fr) 1fr;
- grid-template-areas:"who caption stats" "who caption controls";
- align-items:center;gap:12px 20px;pointer-events:none;
- text-shadow:0 1px 10px #12030bae
-}
-#lens>*{min-width:0}
-.lensText{
- display:grid;grid-area:who;grid-template-columns:auto minmax(0,1fr);
- grid-auto-flow:row;align-items:center;align-self:center;column-gap:18px;row-gap:2px
-}
-#lensPortrait{
- grid-row:1/6;position:relative;
- width:clamp(75px,6.45vw,105px);aspect-ratio:1;border-radius:50%;
- box-shadow:0 0 0 3px #2b0e19,0 0 0 4px #e7ba8e,0 5px 32px #130610aa;
- background:radial-gradient(circle at 72% 26%,#fff6de 0 17%,#f4d7a5 18%,#e6bd8a 57%,#945143 90%);
- margin:4px
-}
-#lensPortrait svg{display:block;width:100%;height:100%;border-radius:inherit;stroke:none}
-#lensPortrait:after{
- content:"";position:absolute;inset:0;border-radius:inherit;
- box-shadow:inset 0 0 0 1px #ffdfadac,inset 0 -9px 15px #5d171c40
-}
+.watching header:before{display:none}
+.watching header{height:calc(60px + env(safe-area-inset-top));top:9px;padding-inline:var(--edge)}
+.watching #home{display:grid;place-items:center;height:44px;width:38px;filter:drop-shadow(0 2px 4px #100611cc)}
+.watching #home img{display:none}
+.watching #home .mark{display:block;width:auto;height:36px}
+.watching .tools{gap:9px}
+.watching .tools :is(#toLobby,#gameGraphics){display:grid;place-items:center;width:44px;min-width:44px;color:var(--hud-gold);background:linear-gradient(#21111ee6,#160c18e6);border:1px solid #edc588c4;box-shadow:0 2px 9px #10061160,inset 0 0 0 3px #230f1d,inset 0 0 0 4px #e4b67645;border-radius:50%}
+.watching .tools :is(#toLobby,#gameGraphics):hover{background:var(--enamel);color:var(--hud-ivory)}
+.watching .tools #toLobby svg{display:block}
+.watching .tools #toLobby span{display:none}
+#lens{position:absolute;inset:calc(10px + env(safe-area-inset-top)) max(var(--edge),env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(var(--edge),env(safe-area-inset-left));z-index:2;pointer-events:none;color:var(--hud-ivory)}
+#lens button{pointer-events:auto;touch-action:manipulation}
+#lens button:focus-visible{outline:2px solid var(--hud-ivory);outline-offset:3px}
+.lensText{position:absolute;bottom:0;left:0;width:min(392px,100%);display:grid;grid-template-columns:106px minmax(0,1fr);align-items:end;isolation:isolate}
+#growthPortrait{grid-row:2;align-self:center;position:relative;z-index:1;display:block;width:100%;aspect-ratio:116/148;color:var(--hud-gold);filter:drop-shadow(0 4px 7px #1207119e)}
+#lensPortrait{display:block;position:absolute;inset:11% 13.5% 18%;border-radius:50% 50% 0 0 / 41% 41% 0 0;overflow:hidden;background:radial-gradient(ellipse at 43% 33%,#ffe6b3,#d59765 63%,#7d3f39)}
+#lensPortrait svg{display:block;width:126%;height:auto;margin:1% 0 0 -13%;stroke:none}
 #lensPortrait.quiet .hudEyes{opacity:0}
-#lensStatus{display:flex;align-items:center;gap:8px;letter-spacing:.115em;font-size:10px;color:var(--nut);margin:0}
-#lensStatus:before{width:7px;height:7px}
-#lensStatus.waiting:before{background:var(--nut);box-shadow:none}
-#lensName,#lensCompany{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-#lensName{font-size:clamp(32px,3vw,48px);line-height:1.06;padding:.03em 0}
-#lensAction{font-weight:720;line-height:1.3;font-size:14px;text-wrap:balance}
-#lensCompany{font-size:13px;color:var(--muted);font-weight:620}
-#lensProgress{align-self:start;width:min(174px,100%);height:3px;border-radius:2px;background:#f9ecdb42;margin-top:5px}
-#lensProgress i{display:block;width:100%;height:100%;transform-origin:left;background:var(--nut);border-radius:2px;box-shadow:0 0 8px #ecb57260}
-#lensCaption{
- grid-area:caption;display:flex;gap:12px;align-items:center;justify-self:center;
- max-width:min(100%,560px);padding:8px 16px;font-size:13px;font-weight:560;
- line-height:1.45;text-align:center;text-wrap:pretty;
- color:#f1dacc;background:#220e195e;border-radius:22px;backdrop-filter:blur(12px)
-}
-#lensCaption svg{width:18px;height:18px;color:var(--nut)}
-#lensCaption.speech{
- pointer-events:auto;font-size:15px;line-height:1.55;text-shadow:none;color:var(--paper);
- border:1px solid #f8ebdd44;padding:14px 20px;border-radius:16px;
- background:#220b17e0;box-shadow:0 5px 24px #16070f29
-}
-#lensCaption.speech>div{overflow:auto;overscroll-behavior:contain;max-height:24dvh}
-#lensCaption.speech svg{display:none}
-#lensSpeaker:not(:empty){color:var(--nut);margin-right:9px;font-weight:800}
-#lensStats{
- grid-area:stats;justify-self:end;display:flex;align-items:center;align-self:end;
- gap:16px;padding-right:9px;font-size:13px;font-weight:690;line-height:1.25;font-variant-numeric:tabular-nums
-}
-#lensStats>span{display:flex;align-items:center;gap:7px}
-#lensStats svg{color:var(--nut);width:18px;height:18px}
-#lensNeeds{color:var(--nut);font-weight:620}
-#lensNeeds:empty{display:none}
-.lensButtons{display:flex;grid-area:controls;align-self:start;justify-self:end;gap:9px;pointer-events:auto}
-.lensButtons button{
- border-radius:26px;white-space:nowrap;padding:0 17px;min-height:44px;
- backdrop-filter:blur(18px);background:#270d18b5;border:1px solid var(--line);
- font-size:13px;font-weight:670;box-shadow:0 2px 10px #1607102b
-}
-.lensButtons button:hover{background:#401a29}
-.lensButtons #exitLens{background:var(--paper);color:var(--ink)}
-.lensButtons #exitLens:hover{background:#fff7e8}
+.lensFrame{position:absolute;inset:0;width:100%;height:100%}
+.lensBook{position:absolute;inset:75.5% 0 auto;display:flex;justify-content:center;align-items:center;gap:3px;font:400 16px/1 var(--serif);height:18%;color:var(--hud-ivory)}
+.lensBook svg{width:16px;height:16px;color:var(--hud-gold);stroke-linejoin:round;stroke-linecap:round}
+.lensBook kbd{min-width:13px;padding:0;font:750 10px/13px Manrope,sans-serif;border:1px solid #ffe6ac87;border-radius:3px;color:var(--hud-gold)}
+#growthCount{position:absolute;top:15%;right:0;display:grid;place-items:center;min-width:24px;height:24px;padding:0 4px;border:1px solid #f9dba4;border-radius:50px;box-shadow:0 0 0 2px #311320,0 2px 9px #120711a8,inset 0 0 0 2px #521022;background:radial-gradient(ellipse at 35% 22%,#c65353,#82172c 75%);font:760 13px/1 Manrope,sans-serif;color:#fff8dd}
+#growthCount:before{content:"✦";position:absolute;top:-11px;right:-3px;font-size:16px;color:#ffedbc;text-shadow:0 0 8px #ffaa3d}
+#growthPortrait:is(:hover,:focus-visible){filter:drop-shadow(0 0 9px #f4af637d) brightness(1.1)}
+#growthPortrait:active{transform:translateY(1px)}
+.lensPlate{grid-area:2/2;position:relative;min-width:0;margin:0 0 10px -41px;padding:10px 23px 9px 52px;isolation:isolate;background:linear-gradient(115deg,#351225f7,#1c0e1bf5 80%,#301123f0);border:1px solid #d4a463;border-radius:46px 35px 9px 4px;box-shadow:0 4px 15px #12081573,inset 0 0 0 3px #23101b,inset 0 0 0 4px #f5b77243}
+.lensPlate:after{content:"";position:absolute;inset:16px 7px 9px auto;width:14px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 96' fill='none' stroke='%23e8bc7c' stroke-width='.9'%3E%3Cpath d='M1 0Q13 7 8 30T7 61Q12 76 7 94M11 12Q10 15 7 9T1 9Q7 15 5 30M11 43l-3 5 3 5 2-5ZM4 70Q11 78 1 89Q1 81 4 70Z'/%3E%3C/svg%3E") center/contain no-repeat}
+#lensStatus,#lensAction,.lensCompany,#lensName,#lensHands,#lensMoment{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#lensStatus{color:var(--hud-gold);font:630 11px/16px Manrope,sans-serif;letter-spacing:.012em}
+#lensStatus:before{content:"";display:inline-block;margin:0 6px 1px 1px;width:6px;height:6px;background:#94dfbd;transform:rotate(45deg);box-shadow:0 0 6px #9bdca266}
+#lensStatus.waiting:before{background:#f2b878}
+.lensIdentity{display:flex;align-items:center;gap:7px}
+#lensName{font:400 29px/1.1 var(--serif);padding-bottom:2px}
+#lens #lensName .agentMark{width:.62em;height:.62em;color:var(--hud-gold)}
+.quiet #lens #lensStats{opacity:1}
+#lensStats{display:flex;align-items:center;gap:9px;margin-left:auto;flex-shrink:0;font-size:11.5px;color:#f9dfb6;font-variant-numeric:tabular-nums}
+#lensStats>button{font-size:inherit;min-height:36px;margin-block:-3px;gap:3px}
+#lensStats>button:is(:hover,:focus-visible){color:white;text-shadow:0 0 6px #f0bd72}
+#lensStats svg{width:14px;height:14px;stroke-width:1.8;color:var(--hud-gold)}
+#lensAction,.lensCompany{font:610 13px/17px Manrope,sans-serif}
+.lensCompany{color:#dfc2b3;font-weight:520}
+.lensCompany:has(#lensCompany[hidden]):has(#lensNeeds:empty){display:none}
+#lensNeeds{color:var(--hud-gold)}
+#lensCompany:not([hidden])+#lensNeeds:not(:empty):before{content:" · "}
+#lensProgress{height:2px;background:#ffe7c52b;margin-top:5px}
+#lensProgress i{display:block;height:100%;transform-origin:left;background:var(--hud-gold)}
+#lensVitals{display:flex;gap:10px;min-height:36px;width:100%;margin:0 0 -6px}
+#lensVitals span{display:flex;align-items:center;gap:3px;flex:1;min-width:0;color:var(--tint)}
+#lensVitals svg{width:15px;height:15px;stroke-linecap:round;stroke-linejoin:round}
+#lensVitals span i{flex:1;display:block;height:5px;box-shadow:0 0 0 1px #12070bbb;background:#ffecda30;border-radius:5px;overflow:hidden}
+#lensVitals span i:before{content:"";height:100%;display:block;transform:scaleX(var(--vital,0));transform-origin:left;background:linear-gradient(#ffffff43,transparent),currentColor}
+#lensVitals:hover{filter:brightness(1.17)}
+#lensVitals [data-vital=social]{--tint:#8bd8bf}
+#lensVitals [data-vital=productive]{--tint:#a3c4f1}
+#lensVitals [data-vital=creative]{--tint:#e4a5c6}
+#lensVitals [data-vital=hunger]{--tint:#ecc07c}
+#lensVitals span.urgent{color:#ff8a72}
+.lensChanges{grid-area:1/1/2/3;display:grid;justify-items:start;gap:3px;margin-bottom:3px}
+.lensChanges button{display:block;max-width:100%;padding:0 14px 0 11px;min-height:34px;font:620 12px/1.4 Manrope,sans-serif;background:linear-gradient(95deg,#1a0b18f2,#28111cdf);border-left:2px solid var(--hud-gold);border-radius:0 16px 16px 0;text-align:left;box-shadow:0 2px 6px #190e1e33}
+.lensChanges button:before{content:"✧";color:var(--hud-gold);margin-right:7px}
+.lensChanges button:hover{color:var(--hud-gold)}
+#lensCaption{position:absolute;inset:auto 316px 9px 411px;text-align:center;text-shadow:var(--halo);font:570 14px/1.4 Manrope,sans-serif}
+#lensCaption>div{display:inline-block;max-width:min(100%,560px)}
+#lensCaption.speech>div{font:620 18px/1.42 Manrope,sans-serif;pointer-events:auto;background:#1b0d19dd;padding:10px 18px;box-shadow:0 -1px #e2b9787d,0 1px #e2b9787d;text-shadow:none;overflow:auto;overscroll-behavior:contain;max-height:23dvh}
+#lensSpeaker:not(:empty){color:var(--hud-gold);margin-right:8px;font-weight:690}
+#lens .lensButtons{position:absolute;right:0;bottom:6px;display:flex;align-items:center;gap:5px}
+#lens .lensButtons:before{content:"";position:absolute;inset:26px 21px auto;height:2px;box-shadow:0 3px 0 #e8b67599;background:var(--gilt)}
+#lens .lensButtons button{position:relative;display:flex;flex-direction:column;gap:7px;justify-content:flex-start;width:67px;min-height:79px;font-size:12px;color:var(--hud-ivory);white-space:nowrap}
+#lens #lensMode{width:82px}
+.lensButtons button:before{content:"";position:absolute;top:0;width:52px;height:52px;box-sizing:border-box;background:var(--enamel) padding-box,var(--gilt) border-box;border:2px solid transparent;border-radius:50%;box-shadow:0 0 0 2px #21111b,0 4px 9px #1006119c,inset 0 0 0 3px #21111b,inset 0 0 0 4px #f9d39663}
+.lensButtons button:after{content:"";position:absolute;top:-3px;width:6px;height:6px;background:var(--hud-gold);border:1px solid #462132;transform:rotate(45deg)}
+.lensButtons button svg{width:30px;height:30px;margin:11px 0;position:relative;color:var(--hud-gold);stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #150a0e)}
+.lensButtons button span{display:block;position:relative;text-shadow:var(--halo)}
+.lensButtons button[aria-pressed=true]:before{background:linear-gradient(#bb834f,#ffe0a0) padding-box,var(--gilt) border-box}
+.lensButtons button[aria-pressed=true] svg{color:var(--hud-plum);filter:none}
+.lensButtons button:is(:hover,:focus-visible):before{box-shadow:0 0 0 2px #291425,0 0 15px #f1b970aa,inset 0 0 0 3px #34172a,inset 0 0 0 4px #ffdfac}
+.lensButtons button:is(:hover,:focus-visible):after{background:white}
+.lensButtons button:active{transform:translateY(1px)}
+.quiet:not(.titled) .lensText:not(:has(:focus-visible)),.quiet:not(.titled) #lensCaption:not(.speech),.quiet:not(.titled).watching #light{opacity:0}
+.quiet:not(.titled) .lensText:not(:has(:focus-visible)) button{pointer-events:none!important}
 @media(prefers-reduced-motion:no-preference){
- #lens:not([hidden]){animation:hudArrive .45s ease-out}
- @keyframes hudArrive{from{opacity:0;translate:0 12px}}
+ .lensText,#lensCaption:not(.speech){transition:opacity .42s}
+ #lens:not([hidden]) .lensText{animation:hudArrive .48s cubic-bezier(.17,.8,.2,1)}
+ @keyframes hudArrive{from{opacity:0;transform:translateY(10px)}}
  #lensPortrait:not(.quiet) .hudEyes{transform-box:fill-box;transform-origin:center;animation:portraitBlink 6s infinite}
  @keyframes portraitBlink{0%,39%,42%,100%{transform:scaleY(1)}40.5%{transform:scaleY(.01)}}
- #lensProgress i{transition:transform .21s linear}
+ #lensProgress i,#lensVitals i:before{transition:transform .24s linear}
+ .lensButtons button,.lensButtons button:before,#growthPortrait{transition:filter .19s,box-shadow .2s,transform .2s}
+ #growthCount:before{animation:growthGlint 1.3s ease-out 2}
+ @keyframes growthGlint{50%{transform:rotate(36deg) scale(1.4)}}
 }
-@media(max-width:1039px){
- #lens{grid-template-columns:1fr 1fr;grid-template-areas:"caption caption" "who stats" "who controls";gap:9px 16px}
- #lensCaption{max-width:min(100%,500px);margin-bottom:4px}
+@media(max-width:1100px) and (min-width:761px){
+ #lensCaption{inset:auto 0 112px 410px}
+ #lensCaption.speech>div{font-size:16px}
 }
-@media(max-width:759px) and (min-height:511px){
- .watching #light{background:linear-gradient(180deg,#170811ac,transparent 27%,transparent 46%,#160710ab 80%,#15050ff0)}
- #lens{
-  grid-template-columns:1fr auto;grid-template-areas:"caption caption" "who who" "stats controls";
-  gap:12px 8px;bottom:calc(14px + env(safe-area-inset-bottom))
- }
- .lensText{column-gap:14px;row-gap:1px}
- #lensPortrait{width:64px}
- #lensStatus{font-size:9px}
- #lensName{font-size:30px}
- #lensAction{font-size:13px}
- #lensCompany{font-size:12px}
- #lensCaption,#lensCaption.speech{font-size:13px;margin-bottom:0;max-width:100%;padding:9px 13px}
- #lensCaption.speech>div{max-height:22dvh}
- #lensStats{justify-self:start;align-self:center;gap:11px;padding:0;font-size:12px;flex-wrap:wrap;row-gap:3px}
- #lensStats>span{gap:5px}
- #lensStats svg{width:16px;height:16px}
- #lensNeeds{flex-basis:100%;font-size:11px}
- .lensButtons{gap:6px}
- .lensButtons button{font-size:12px;padding:0 13px;min-height:42px}
-}
-@media(max-width:464px){
- #lensMode{width:42px}
- #lensSwitch{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-}
-@media(max-height:510px){
- #lens{
-  inset:auto max(14px,env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
-  grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"caption caption" "who controls";gap:5px
- }
- .lensText{column-gap:12px;row-gap:1px}
- #lensPortrait{width:47px}
- #lensStatus,#lensStats{display:none}
- #lensName{font-size:23px}
- #lensCompany,#lensAction{font-size:11px}
- #lensProgress{margin-top:2px;height:2px}
- #lensCaption,#lensCaption.speech{font-size:12px;padding:5px 12px;margin-bottom:0}
- #lensCaption.speech>div{max-height:19dvh}
- .lensButtons{align-self:center;gap:5px}
- .lensButtons button{font-size:12px;padding:0 12px;min-height:40px}
+@media(max-width:760px){
+ .watching{--edge:10px}
+ .watching header{height:calc(48px + env(safe-area-inset-top));top:10px}
+ .watching .tools{gap:4px}
+ .watching #home{width:34px}
+ .watching #home .mark{height:32px}
+ .watching .tools :is(#gameGraphics,#toLobby){width:42px;min-width:42px}
+ #lens{bottom:calc(9px + env(safe-area-inset-bottom))}
+ #lens .lensButtons{left:40px;right:92px;top:2px;bottom:auto;justify-content:center}
+ #lens .lensButtons:before{display:none}
+ #lens .lensButtons button,#lens #lensMode{width:46px;min-width:40px;min-height:44px;padding:0;gap:0}
+ #lens .lensButtons button:before{width:42px;height:42px}
+ #lens .lensButtons button:after{top:-2px;width:5px;height:5px}
+ #lens .lensButtons button svg{margin:8px 0;width:26px;height:26px}
+ #lens .lensButtons button span{position:absolute;top:100%;opacity:0;white-space:nowrap}
+ #lens .lensButtons button:is(:focus-visible,:hover) span{opacity:1}
+ .lensText{grid-template-columns:89px minmax(0,1fr)}
+ .lensPlate{padding:9px 18px 7px 46px;margin:0 0 7px -38px}
+ .lensPlate:after{right:5px;width:11px}
+ #lensName{font-size:25px}
+ #lensStats{gap:6px;font-size:11px}
+ #lensAction,.lensCompany{font-size:12px}
+ #lensVitals{gap:7px;min-height:34px}
+ #lensCaption{position:static;text-align:center;font-size:13px;grid-row:1}
+ #lensCaption.speech>div{font-size:15px;padding:8px 11px}
+ #lens{display:flex;flex-direction:column-reverse;justify-content:flex-start;align-items:flex-start;gap:7px}
+ #lensCaption{align-self:center}
+ .lensText{position:relative;flex:none}
+ .lensBook{font-size:15px;gap:4px}
+ .lensBook svg{width:16px;height:16px}
+ .lensBook kbd{display:none}
+ #growthCount{min-width:22px;height:22px;font-size:12px}
 }
 @media(max-width:359px){
- #lensStats{gap:4px 8px;font-size:11px}
- #lensStats>span{gap:3px}
- #lensFriends svg,#exitLens svg{display:none}
+ .watching{--edge:6px}
+ .watching .tools{gap:2px}
+ #lens .lensButtons{left:36px;right:92px}
+ #lens .lensButtons button:before{width:39px;height:39px}
+ #lens .lensButtons button svg{margin:7px 0;width:25px;height:25px}
+ .lensText{grid-template-columns:81px minmax(0,1fr)}
+ #lensStats{font-size:10px;gap:4px}
+ #lensStats svg{width:12px}
+ #lensStatus{font-size:10px}
 }
+@media(max-height:510px){
+ .watching header{top:3px}
+ #lens{top:calc(4px + env(safe-area-inset-top));bottom:calc(4px + env(safe-area-inset-bottom))}
+ .lensText{grid-template-columns:76px minmax(0,1fr);width:min(336px,100%)}
+ .lensPlate{padding:6px 16px 5px 40px;margin:0 0 6px -33px}
+ #lensName{font-size:23px}
+ #lensAction,.lensCompany{font-size:12px;line-height:15px}
+ #lensStatus{font-size:10px;line-height:13px}
+ #lensVitals{min-height:28px;margin-bottom:-4px}
+ #lensVitals svg{width:13px;height:13px}
+ .lensBook{font-size:14px}.lensBook kbd{display:none}.lensBook svg{width:14px;height:14px}
+ #lensCaption.speech>div{font-size:14px;max-height:19dvh}
+ .lensChanges button{min-height:29px}
+}
+
+#growthOpen{display:flex;gap:10px;width:100%;justify-content:flex-start;padding:8px 0;color:var(--wine);font:400 21px/1.2 var(--serif);border-bottom:1px solid var(--line)}
+#growthOpen:before{content:"✧";font:21px/1 Georgia,serif}
+#growthOpen:after{content:"›";margin-left:auto}
+#growthOpen:hover{color:var(--print)}

@@ -48,9 +48,6 @@ export function portrait({cut,skin,hair,color}){
  </svg>`
 }
 
-const star='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2Q10 12 1 13Q10 14 10 23Q11 14 20 13Q11 12 10 2ZM19 1V8M15.5 4.5H22.5"/></svg>'
-const friends='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 5a3.6 3.6 0 0 1 0 7M17 15q5 0 5 6"/></svg>'
-
 // Skills belong to this authenticated participant. Mutual links between
 // two other attendees in the same snapshot don't count toward this total.
 export function personalStats(s,me){
@@ -63,10 +60,38 @@ export function personalStats(s,me){
 }
 
 export function mountHUD($,avatarStyles){
- const root=$('lens')
- root.querySelector('.lensText').insertAdjacentHTML('afterbegin','<div id="lensPortrait" aria-hidden="true"></div>')
- root.querySelector('.lensButtons').insertAdjacentHTML('beforebegin',
-  '<div id="lensStats"><span id="lensNeeds"></span><span id="lensXP">'+star+'<span></span></span><span id="lensFriends">'+friends+'<span></span></span></div>')
+ const vitals=$('lensVitals')
+ const meters=[...vitals.querySelectorAll('[data-vital]')]
+ vitals.onclick=()=>$('myNeeds').click()
+ let lastReport=''
+ function showVitals(values){
+  const present=meters.every(node=>Number.isFinite(values?.[node.dataset.vital]))
+  vitals.hidden=!present
+  if(!present){
+   if(lastReport){
+    lastReport=''
+    vitals.removeAttribute('title')
+    vitals.setAttribute('aria-label','See needs')
+    for(const node of meters)node.style.removeProperty('--vital')
+   }
+   return
+  }
+  // Match the four measures in Needs. A high hunger reading means hungry.
+  const report=meters.map(node=>{
+   const key=node.dataset.vital
+   const n=Math.max(0,Math.min(100,values[key]))
+   const fill=String(n/100)
+   if(node.style.getPropertyValue('--vital')!==fill){
+    node.style.setProperty('--vital',fill)
+    node.classList.toggle('urgent',key==='hunger'?n>=70:n<25)
+   }
+   return key.charAt(0).toUpperCase()+key.slice(1)+' '+n
+  }).join(' · ')
+  if(lastReport===report)return
+  lastReport=report
+  vitals.title=report
+  vitals.setAttribute('aria-label','See needs. '+report)
+ }
  const portraitNode=$('lensPortrait'),needs=$('lensNeeds'),points=$('lensXP'),links=$('lensFriends')
  let style,previous
  function count(node,value,label,delta){
@@ -86,6 +111,7 @@ export function mountHUD($,avatarStyles){
    portraitNode.innerHTML=portrait(avatarStyles[style]||avatarStyles[0])
   }
   portraitNode.classList.toggle('quiet',s.world?.activity?.id==='meditate'&&!me.walking)
+  showVitals(me.needs)
   const last=previous?.id===me.id&&previous
   count(points,stats.xp,'XP',stats.xp-last?.xp)
   count(links,stats.friends,stats.friends===1?'friend':'friends',stats.friends-last?.friends)
@@ -95,6 +121,7 @@ export function mountHUD($,avatarStyles){
  function clear(){
   if(!previous)return
   previous=null
+  showVitals(null)
   points.lastChild.textContent=links.lastChild.textContent=needs.textContent=''
  }
  return {sync,clear}

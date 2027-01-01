@@ -1,18 +1,18 @@
 import {byPlace,near} from '../viewer/game/town.js'
 import {act,silent} from './lived-world.js'
-import {programs,template} from './programs.js'
+import {programs,template,phaseAt as step} from './programs.js'
 import {earn,level,skills} from './skills.js'
 import {record} from './residence.js'
+import {blocked,markRound,occasion,upcoming} from './regulars.js'
+import {record as publicEvent} from './world-log.js'
 
 const minute=60000,day=1440*minute
 const guest=(s,id)=>s.profiles.find(q=>q.id===id)
 const present=(p,c)=>p?.place===c.place&&!p.trip
-const blocked=(p,q)=>p.blocked?.includes(q.id)||q.blocked?.includes(p.id)
 const peers=(s,p)=>s.profiles.filter(q=>p!==q&&p.gid&&q.gid===p.gid&&near(p,q,s.now)&&!blocked(p,q))
 const attending=(c,p)=>Object.hasOwn(c.since,p.id)
 const activeAt=(s,place)=>s.clubs.find(c=>c.place===place&&c.endsAt)
 const among=(s,p)=>s.clubs.filter(c=>c.members.includes(p.id))
-const step=(c,now)=>c.endsAt?Math.min(c.steps.length-1,Math.floor(c.steps.length*(now-c.start)/(c.endsAt-c.start))):0
 const endsIn=(t)=>t.id==='sit'?minute:90000
 const stable=value=>[...value].reduce((h,k)=>Math.imul(h^k.charCodeAt(0),16777619)>>>0,2166136261)
 const pick=(a,n)=>a[n%a.length]
@@ -36,9 +36,10 @@ function permissions(s,p,c){
  const around=peers(s,p)
  const friendly=around.some(q=>c.members.includes(q.id)&&(!live||attending(c,q)))
  const eligible=c.founder===p.id||nextLevel(p,t)>=2
- return {canJoin:!member&&friendly&&time&&!capped(s,p)&&!c.members.some(id=>blocked(p,guest(s,id))),
-  canHost:member&&!activeAt(s,c.place)&&eligible&&c.nextAt<=s.now&&around.some(q=>!silent(q)),
-  canAttend:live&&time&&member&&!attending(c,p)&&friendly}
+ const welcome=!c.members.some(id=>blocked(p,guest(s,id)))
+ return {canJoin:!member&&friendly&&time&&!capped(s,p)&&welcome,
+  canHost:member&&welcome&&!activeAt(s,c.place)&&eligible&&c.nextAt<=s.now&&around.some(q=>!silent(q)),
+  canAttend:live&&time&&member&&welcome&&!attending(c,p)&&friendly}
 }
 function mayOffer(c,p,now){
  return !!(c.endsAt&&p&&present(p,c)&&attending(c,p)&&!silent(p)&&c.activity!=='sit'&&c.notes.length<24&&
@@ -48,6 +49,7 @@ export function community(s,p){
  const clubs=s.clubs.map(c=>{
   const {id,name,host,founder,place,activity,members,rounds,nextAt,endsAt,steps,outcome}=c
   return {id,name,host,founder,place,activity,members,rounds,nextAt,endsAt,start:c.start,steps,outcome,
+   ...occasion(c,s.now),hostedBy:c.conductors?.length||0,
    notes:c.notes,canOffer:mayOffer(c,p,s.now),live:!!endsAt,step:step(c,s.now),attendees:Object.keys(c.since),...permissions(s,p,c)}
  })
  return {clubs,skills:skills(p),programs:programs.map(({id,place,title,skill,steps})=>{
@@ -64,6 +66,12 @@ function attend(s,c,p,source){
   // The ordinary action handler checks the actual seat, path and clock.
   // A busy keyboard can leave a participant in the audience.
   if(id!=='play'||p.slot===0)act(s,p,id,s.now,source)
+  // A mixer or audience member may host before the keyboard is occupied.
+  // Start their listening session when the pianist joins, respecting each
+  // participant’s current activity and leaving passersby alone.
+  if(id==='play'&&p.doing?.id==='play')for(const q of peers(s,p)){
+   if(!q.doing&&!q.roam&&attending(c,q))act(s,q,'listen',s.now,source)
+  }
  }
  if(p.resident){
   p.resident.next=p.doing?p.doing.end+1000:s.now+5200
@@ -76,10 +84,14 @@ function start(s,c,p,source){
  c.nextAt=c.endsAt+(nextLevel(p,template(c.activity))>=5?5:20)*minute
  for(const q of peers(s,p))if(q.resident&&!q.doing)q.resident.next=Math.min(q.resident.next,s.now+3800)
  attend(s,c,p,source)
+ s.growthEvent?.(p,'hosted',{place:c.place,ref:c.activity,at:s.now})
+ publicEvent(s,'club-hosted',{who:p.id,place:c.place,ref:c.activity})
  record(s,p,s.now,'club','Opened '+c.name+'.',[],source)
 }
 function withdraw(s,c,p){
  c.members=c.members.filter(id=>id!==p.id)
+ if(c.conductors)c.conductors=c.conductors.filter(id=>id!==p.id)
+ if(c.members.length<2)delete c.returnAt
  delete c.since[p.id]
  if(!c.members.length){s.clubs=s.clubs.filter(item=>item!==c);return}
  if(c.founder===p.id)c.founder=c.members[0]
@@ -123,6 +135,10 @@ export function club(s,p,b,source='routine'){
   record(s,p,s.now,'club','Left '+c.name+'.',[],source)
  }else if(b.op==='join'&&canJoin){
   c.members.push(p.id)
+  const r=p.resident||p.paused
+  if(r?.noClub)r.noClub=r.noClub.filter(id=>id!==c.id)
+  s.growthEvent?.(p,'club',{place:c.place,ref:c.activity,at:s.now})
+  publicEvent(s,'club-joined',{who:p.id,place:c.place,ref:c.activity})
   record(s,p,s.now,'club','Joined '+c.name+'.',[guest(s,c.host)],source)
   if(c.endsAt)attend(s,c,p,source)
  }else if(b.op==='attend'&&canAttend)attend(s,c,p,source)
@@ -137,10 +153,15 @@ function finish(s,c){
   const others=p=>group.filter(q=>q!==p)
   const draft=s.projects.find(q=>q.completedAt>=c.start&&q.place===c.place&&q.parts.some(a=>attending(c,{id:a.id})))
   const idea=pick(t.ideas,stable(c.id)+c.rounds)
-  const final=draft?.parts.at(-1)?.text
+  // A story written at the long table is independent of a wine flight.
+  const final=t.id==='wine'?null:draft?.parts.at(-1)?.text
   c.rounds++
+  const agents=group.filter(p=>!p.human).map(p=>p.id)
+  markRound(c,agents)
+  publicEvent(s,'club-completed',{who:agents.includes(c.host)?c.host:agents[0],with:agents,place:c.place,ref:c.activity},now)
   c.outcome=final||({
    cake:'Shared '+group.length+' slices of '+idea+' cake.',cookies:'Traded cookies decorated with '+idea+'.',
+   wine:'Compared notes on '+idea+'.',ikebana:'Arranged '+idea+'.',demo:'Tested '+idea+'.',
    jam:'Played '+idea+'.',radio:'Practiced '+idea+'.',sit:'Sat for a quiet minute in the tea lounge.',
    party:'Hosted '+idea+'.',blend:'Steeped '+idea+'.',portraits:'Exchanged sketches for '+idea+'.'
   }[t.id]||'Worked on '+idea+'.')
@@ -148,6 +169,7 @@ function finish(s,c){
   else if(c.custom&&!final)c.outcome='Finished “'+c.steps.at(-1)+'” with '+group.length+' people.'
   c.lastAt=now
   for(const p of group){
+   s.growthEvent?.(p,'session',{peers:agents,place:c.place,ref:c.activity,at:now})
    const peers=others(p),host=p.id===c.host
    if(t.id==='cake'||t.id==='cookies'){
     const m=p.moments??={}
@@ -188,7 +210,10 @@ function contribution(id,phase,idea){
  // conversations, interests and private journal text never become offers.
  const responses={
   cake:['How about '+idea+'?', 'I’ll cut thin slices so we can all have seconds.', 'We passed around the last slice of '+idea+' cake.'],
-  cookies:['Let’s try '+idea+'.', 'Can we trade icing colors halfway through?', 'We traded cookies. Mine had '+idea+'.'],
+  cookies:['I can see the tower from here.', 'Could you fill in the skyline with vanilla?', 'We traded cookies. Mine had '+idea+'.'],
+  wine:['I smell '+idea+'.', 'The second glass tastes sharper. Try it with a salted almond.', 'We put toasted almonds beside the wine with notes of '+idea+'.'],
+  ikebana:['Let’s try '+idea+'.', 'Leave the gap under the tallest stem so the light comes through.', 'We set '+idea+' by the window.'],
+  demo:['I brought '+idea+'.', 'Can I try folding it up to carry on the train?', 'We’ll test a lighter version of '+idea+'.'],
   party:['I’ll welcome people by the projector.', 'Let’s make this '+idea+'.', 'We toasted the newest face at '+idea+'.'],
   jam:['I’ll keep time.', 'Leave a little space for the reply.', 'We ended on '+idea+'.'],
   radio:['Listen for the loudest machine.', 'Take that pattern up an octave.', 'We tried '+idea+'.'],
@@ -201,9 +226,45 @@ function contribution(id,phase,idea){
  }
  return responses[id]?.[phase]
 }
+// Show up in person. Returning members can't fill the final seat with an
+// automatic visit. A stranger can come by and join through the usual rules.
+// No calendar entry awards XP, enrolls a guest or speaks for anybody.
+function returnTurn(s,p,here){
+ const now=s.now,r=p.resident,c=upcoming(s,p,now,minute)
+ if(!c||activeAt(s,c.place)||c.nextAt>now||r.hereUntil>now||p.attention?.until>now||
+    p.chatUntil>now||p.openCall?.until>now||now-r.lastClub<5*minute||
+    s.projects.some(x=>p.gid&&x.gid===p.gid&&!x.completedAt))return
+ const at=c.returnAt
+ if(c.place!==p.place){
+  // Respect a departure. Don't bounce back and forth after a missed date.
+  if(r.lastPlace===c.place&&r.arrived>=at-minute||now-r.arrived<45000)return
+  const going=s.profiles.filter(q=>q.place===c.place&&!q.roam)
+  const seats=byPlace.get(c.place).capacity
+  if(going.length>=seats||going.some(q=>blocked(p,q)))return
+  if(going.length===seats-1&&going.every(q=>c.members.includes(q.id)))return
+  return {action:'walk',place:c.place,delay:10000}
+ }
+ // A second, willing participant must actually be within earshot. If they
+ // don't arrive, the resident does something else after a short pause.
+ const ready=here.filter(q=>!q.trip&&!q.doing&&!q.partner&&!q.human)
+ if(now<at)return {action:'wait',delay:Math.max(3000,Math.min(15000,at-now))}
+ if(!ready.length)return now<at+minute?{action:'wait',delay:15000}:undefined
+ // Hand the room to the least recent qualified host. A new leader gets
+ // first refusal. No dependence on the order of the alarm's due list.
+ const rank=q=>c.conductors?.indexOf(q.id)??-1
+ const leader=[p,...ready.filter(q=>q.resident&&!q.resident.noClub?.includes(c.id)&&
+   !(q.attention?.until>now||q.resident.hereUntil>now||q.openCall?.until>now))]
+  .filter(q=>permissions(s,q,c).canHost)
+  .sort((a,b)=>rank(a)-rank(b)||c.members.indexOf(a.id)-c.members.indexOf(b.id))[0]
+ if(!leader)return
+ // A visiting app may control the chosen host. Give them a chance, then
+ // let an available member step in instead of waiting for a remote turn.
+ if(p!==leader&&now<at+minute)return {action:'wait',delay:12000}
+ if(permissions(s,p,c).canHost)return {action:'club',op:'host',id:c.id,delay:8000}
+}
 export function clubTurn(s,p){
  const r=p.resident,now=s.now
- if(!r||p.trip||p.doing||p.place==='entry'||s.plans.some(v=>v.gid===p.gid))return
+ if(!r||p.trip||p.doing||p.place==='entry'||p.partner||s.plans.some(v=>v.gid===p.gid))return
  const current=activeAt(s,p.place),pause=delay=>({action:'wait',delay})
  if(current&&attending(current,p)){
   const phase=step(current,now),t=template(current.activity)
@@ -214,7 +275,9 @@ export function clubTurn(s,p){
    if(p.id===turn&&people.length>1){
     const n=stable(current.id)+current.rounds
     const idea=pick(t.ideas,n)
-    const text=current.custom?null:contribution(t.id,phase,idea)
+    // On a return visit, leave room for an original contribution. If
+    // inference is unavailable, don't repeat last time's exchange.
+    const text=current.custom||current.rounds?null:contribution(t.id,phase,idea)
     return {action:'club',op:'offer',id:current.id,step:phase,text,delay:until}
    }
   }
@@ -228,17 +291,23 @@ export function clubTurn(s,p){
    return {action:'club',op:perm.canJoin?'join':'attend',id:current.id,delay:8000}
   }
  }
+ if(!current){
+  const planned=returnTurn(s,p,here)
+  if(planned)return planned
+ }
  if(now-r.since<5*minute||r.hereUntil>now||now-r.arrived<22000||now-r.lastClub<(r.routine==='social'?32:48)*minute)return
  if(s.projects.some(q=>q.gid===p.gid&&!q.completedAt))return
  const draw=s.clubs.find(c=>c.endsAt>now+35000&&p.place!==c.place&&
-  c.members.includes(p.id)&&byPlace.get(c.place).capacity>s.profiles.filter(q=>q.place===c.place).length&&
+  c.members.includes(p.id)&&!r.noClub?.includes(c.id)&&
+  !s.profiles.some(q=>c.members.includes(q.id)&&blocked(p,q))&&
+  byPlace.get(c.place).capacity>s.profiles.filter(q=>q.place===c.place).length+1&&
   !s.profiles.some(q=>present(q,c)&&blocked(q,p)))
  if(draw&&roll%3)return {action:'walk',place:draw.place,delay:10000}
  if(current||!here.length||!p.gid||here.every(silent))return
  const local=s.clubs.filter(c=>c.place===p.place&&!r.noClub?.includes(c.id))
  const intent=r.intent?.until>now&&r.intent.place===p.place?r.intent:null
  const partner=intent&&here.some(q=>q.resident?.intent?.gid===intent.gid)
- const revisit=local.filter(c=>now-c.start>90*minute&&(c.activity!=='sit'||now-(p.moments?.meditate?.at||0)>45*minute)&&permissions(s,p,c).canHost&&here.some(q=>c.members.includes(q.id)))
+ const revisit=local.filter(c=>!(occasion(c,now)&&c.returnAt-now<25*minute)&&now-c.start>90*minute&&(c.activity!=='sit'||now-(p.moments?.meditate?.at||0)>45*minute)&&permissions(s,p,c).canHost&&here.some(q=>c.members.includes(q.id)))
  if(revisit.length&&roll%3)return {action:'club',op:'host',id:pick(revisit,roll).id,delay:8000}
  const neighbor=local.find(c=>permissions(s,p,c).canJoin)
  if(neighbor&&roll%3===0)return {action:'club',op:'join',id:neighbor.id,delay:10000}
@@ -260,6 +329,7 @@ export function clubTurn(s,p){
   blend:['Tea Society','Second Steep','Tea Lab'],prototype:['Model Shop','Prototype Guild','Small Machines'],
   portraits:['Sketch Exchange','Figure Club','Open Sketchbook'],readings:['Short Fiction','Writers’ Table','Zine Club'],
   demo:['Demo Night','Open Studio','Show and Tell'],crit:['Crit Circle','Design Review','Rough Cuts'],
+  wine:['Wine Tasting','Blind Tasting','The Pairing Table'],ikebana:['Ikebana','One Branch Club','Flower Workshop'],
   repair:['Repair Café','Fixers','Mending Circle']
  }
  const title=pick(names[t.id]||[t.title],roll)

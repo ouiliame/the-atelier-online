@@ -218,8 +218,77 @@ function orbits({g,draw,line,oval,dot,arrow,rand}){
 }
 
 const drawings=[botanical,skyline,orbits]
+
+// Between drawings the pair holds the working plan: what the print bench is
+// up to this week, and the lamp that is being taught to walk.
+const hand='"Bradley Hand","Segoe Print",cursive'
+function write(g,text,x,y,size,c=ink,width=880){
+ g.globalAlpha=.94;g.fillStyle=c;g.font=size+'px '+hand;g.fillText(text,x,y,width);g.globalAlpha=1
+}
+function week({g,line,arrow}){
+ write(g,'The bench, this week',62,118,76,ink);line(60,142,690,136,red,6)
+ for(const [i,t] of ['to try','on the bed','done!'].entries()){
+  write(g,t,70+i*292,232,48,[blue,gold,green][i],250)
+  if(i)line(48+i*292,190,46+i*292,1010,ink,4,.6)
+ }
+ const slips=[
+  [0,0,'#f6d976',['a hook for','wet coats']],[0,1,'#a9cbe0',['quieter','drawers']],[0,2,'#f3b69a',['spoon rest','(for giants)']],[0,3,'#b9d8b4',['a bell for','the kettle']],
+  [1,0,'#f6d976',['hinge','no. 10']],[1,1,'#f3b69a',['lamp knees','x3']],
+  [2,0,'#b9d8b4',['tram','4th try!']],[2,1,'#a9cbe0',['six tiny','chairs']],[2,2,'#f6d976',['orchid','clip']]
+ ]
+ for(const [i,j,c,rows] of slips){
+  g.save();g.translate(158+i*292+9*sin(i*5+j*3),350+j*196);g.rotate(.05*sin(i*7+j*4))
+  g.fillStyle='#4a453622';g.fillRect(-88,-78,184,172);g.fillStyle=c;g.fillRect(-92,-84,184,172)
+  g.textAlign='center';rows.forEach((r,k)=>write(g,r,0,-8+k*44,36,'#2b2e36',170));g.textAlign='left';g.restore()
+ }
+ line(420,770,560,900,red,5);line(560,900,700,870,red,5);arrow(700,870,-.2)
+ write(g,'who needs the printer Thursday?',62,1130,46,red);write(g,'the spire can wait. the kettle bell cannot.',62,1196,38,ink)
+}
+function walker({g,draw,line,oval,dot,stripes,arrow}){
+ write(g,'A lamp that walks',62,118,76,ink);line(60,142,600,137,red,6)
+ // Three knees, a hip ring and a paper shade.
+ draw('M330 430 Q340 300 480 288 Q620 300 632 430 Z',blue,8);stripes('M330 430 Q340 300 480 288 Q620 300 632 430 Z',330,288,302,142,20,blue,3,.4)
+ oval(480,470,96,24,ink,7);line(480,430,480,470,ink,7)
+ for(const [x,y,u,v] of [[340,610,300,820],[486,640,474,850],[620,610,664,820]]){
+  line(480+(x-480)*.5,488,x,y,ink,9);line(x,y,u,v,ink,9);oval(x,y,17,17,red,6);dot(x,y,5,red);oval(u,v+6,20,8,ink,5)
+ }
+ g.setLineDash([12,12]);draw('M664 846 Q760 780 842 846',green,5);g.setLineDash([]);arrow(842,846,.8,green)
+ write(g,'one step = 9 cm',690,768,38,green,240)
+ line(250,612,318,611,red,4);write(g,'knee: oak',74,606,42,red,190);write(g,'or nylon?',74,652,42,red,190)
+ line(700,330,640,360,gold,4);write(g,'must not',716,316,42,gold,200);write(g,'burn paper!',716,362,42,gold,210)
+ write(g,'v5  ran under the sofa',70,990,44,ink);write(g,'v6  shy',70,1048,44,ink);write(g,'v7  falls over, nicely',70,1106,44,ink)
+ draw('M56 1066 Q300 1152 510 1090 Q540 1040 330 1054 Q100 1050 56 1086',red,5)
+ write(g,'show it before it works',500,1204,40,blue,400)
+}
+// The ceramic faces are 17 mm from the centre of each mobile board.
+const spots=[[18.28,-18.916],[17.34,-19.44]],yaw=.051
+function face([x,z],side,rise=.01754){
+ const f=new T.PlaneGeometry(.936,1.2285)
+ f.rotateY(side===1?yaw:yaw+PI)
+ return f.translate(x+side*rise*sin(yaw),1.176,z+side*rise*cos(yaw))
+}
+// Built with the room, before its materials are lit, so the slips dim with it.
+export function workingPlan(model){
+ const paper=document.createElement('canvas'),texture=new T.CanvasTexture(paper),k=.7
+ paper.width=1920*k;paper.height=1260*k
+ texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4
+ const g=paper.getContext('2d')
+ g.scale(k,k);g.lineJoin=g.lineCap='round'
+ for(const [i,draw] of [week,walker].entries()){g.save();g.translate(i*960,0);g.beginPath();g.rect(0,0,960,1260);g.clip();draw(markers(g));g.restore()}
+ const faces=[]
+ for(const [i,p] of spots.entries())for(const side of [1,-1]){
+  const f=face(p,side),uv=f.attributes.uv,half=side===1?i:1-i
+  for(let j=0;j<4;j++)uv.setX(j,(uv.getX(j)+half)/2)
+  faces.push(f)
+ }
+ const mesh=new T.Mesh(mergeGeometries(faces,false),new T.MeshStandardMaterial({map:texture,transparent:true,roughness:.5,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}))
+ mesh.name='Mobile boards · working plan';mesh.raycast=()=>{}
+ ;(model.children.find(o=>o.name.startsWith('15'))||model).add(mesh)
+ faces.forEach(f=>f.dispose())
+}
 export function whiteboards(model,changed){
  let showing=-1,inkLayer,paper,texture
+ const plans=model.getObjectByName('Mobile boards · working plan')
  function prepare(){
   paper=document.createElement('canvas')
   paper.width=960;paper.height=1260
@@ -230,16 +299,9 @@ export function whiteboards(model,changed){
    map:texture,transparent:true,depthWrite:false,
    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1
   })
-  // The original two-sided ceramic panels are part of the fixed Details
-  // batch. Their faces are 17 mm from center. Rotate a separate face for
-  // the back so both drawings read in the same direction.
-  const faces=[],yaw=.051
-  for(const [x,z] of [[18.28,-18.916],[17.34,-19.44]])for(const side of [1,-1]){
-   const face=new T.PlaneGeometry(.936,1.2285)
-   face.rotateY(side===1?yaw:yaw+PI)
-   face.translate(x+side*.01754*sin(yaw),1.176,z+side*.01754*cos(yaw))
-   faces.push(face)
-  }
+  // Rotate a separate face for the back of each board so the drawing reads
+  // in the same direction from both sides.
+  const faces=spots.flatMap(p=>[face(p,1),face(p,-1)])
   inkLayer=new T.Mesh(mergeGeometries(faces,false),material)
   inkLayer.name='Mobile boards · dry erase'
   inkLayer.raycast=()=>{}
@@ -253,6 +315,7 @@ export function whiteboards(model,changed){
   if(!inkLayer)prepare()
   showing=index
   inkLayer.visible=index>=0
+  if(plans)plans.visible=index<0
   if(inkLayer.visible){
    const g=paper.getContext('2d')
    g.save();g.clearRect(0,0,paper.width,paper.height)

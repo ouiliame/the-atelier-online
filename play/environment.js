@@ -1,5 +1,6 @@
 // Only typed observations cross this boundary. The Worker never dials a
 // printer, accepts commands or stores upstream payloads, job names or IDs.
+import {record as publicEvent} from './world-log.js'
 const SECOND=1000,MINUTE=60*SECOND,HOUR=60*MINUTE
 const sky=['clear','cloudy','fog','rain','storm','snow']
 const printerStates=['idle','printing','paused','complete','error']
@@ -61,6 +62,8 @@ function changes(s,now){
  }
  const before=e.last||{}
  const changed=k=>current[k]!== (before[k]??null)
+ if(changed('weather')&&current.weather)publicEvent(s,'weather-changed',{ref:current.weather})
+ if(changed('lights')&&current.lights!==null)publicEvent(s,'lights-changed',{ref:current.lights?'on':'off'})
  if(changed('weather'))event(s,now,'weather',skyText[current.weather]||'Waiting for a fresh weather report.')
  if(changed('lights'))event(s,now,'lights',current.lights===null?'The lighting signal has expired.':
    current.lights?'The studio lights came on.':'The studio lights went out.')
@@ -162,7 +165,9 @@ export async function readSFWeather(now,fetcher=fetch){
  const measured=at<=now+MINUTE&&at>=now-90*MINUTE&&sensor?.unitCode==='wmoUnit:degC'&&
   sensor.qualityControl!=='X'&&temperature(sensor.value)
  const temp=measured?sensor.value:f.temperatureUnit==='C'?f.temperature:null
- return {source:'nws',kind,temperatureC:temperature(temp)?Math.round(temp*10)/10:null,at:now,
+ // Most San Francisco cloud has gaps. Say so, and the sky can show them.
+ const gaps=/partly|mostly cloudy|chance/i.test(f.shortForecast)&&kind!=='fog'
+ return {source:'nws',kind,...(gaps&&{broken:true}),temperatureC:temperature(temp)?Math.round(temp*10)/10:null,at:now,
   observedAt:measured?at:null,forecastAt:Date.parse(f.startTime),forecastUntil:Date.parse(f.endTime)}
 }
 

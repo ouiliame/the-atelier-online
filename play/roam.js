@@ -1,5 +1,5 @@
 import {move,conference} from '../viewer/game/floor.js'
-import {places,freeOrigin,hearing,positionAt,roamSpeed} from '../viewer/game/town.js'
+import {places,freeOrigin,hearing,conversationRange,withinVoice,positionAt,roamSpeed} from '../viewer/game/town.js'
 
 // A ghost has a location for the activity menu but occupies no chair.
 // Keep the nearest seat as a hint only. Choosing an activity rechecks
@@ -26,6 +26,13 @@ function location(s,p,point,now){
  // nearby empty seats. A small hysteresis keeps ties stable.
  const {door}=conference
  const inside=point.x<door.x+door.width/2&&point.z>door.z
+ // Moving the ghost a few steps should not switch to the closest empty desk
+ // or to a different audience in the middle of a sentence.
+ if(p.gid&&p.chatUntil>now&&inside===(p.place==='conference')){
+  const peers=s.profiles.filter(q=>q!==p&&q.id!==p.partner&&p.gid===q.gid&&q.chatUntil>now)
+  if(peers.length&&peers.every(q=>withinVoice(point,positionAt(q,now),conversationRange)))
+   return {place:p.place,slot:p.slot}
+ }
  let best=Infinity,place='entry',slot=0
  for(const site of sites){
   if((site.id==='conference')!==inside)continue
@@ -34,7 +41,7 @@ function location(s,p,point,now){
    const d=distance(point,seat)
    if(d<nearest){nearest=d;index=i}
   }
-  const group=s.profiles.filter(q=>q!==p&&!q.trip&&q.place===site.id)
+  const group=s.profiles.filter(q=>q!==p&&q.id!==p.partner&&!q.trip&&q.place===site.id)
   const peers=group.map(q=>distance(point,positionAt(q,now)))
   const closest=Math.min(...peers)
   const canHear=closest<=hearing&&group.every((q,i)=>q.roam||peers[i]<=hearing)
@@ -62,7 +69,7 @@ export function stride(s,p,{dx,dz,yaw},now){
  const point=move(origin.x,origin.z,dx*scale,dz*scale,.25)
  p.pace=now-(elapsed-travel/speed)
  const {place,slot}=location(s,p,point,now)
- if(place!==p.place)p.gid=null
+ if(place!==p.place&&!p.partner)p.gid=null
  p.roam={...point,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),at:now}
  p.place=place;p.slot=slot;p.trip=null
  return {...p.roam,place,slot}

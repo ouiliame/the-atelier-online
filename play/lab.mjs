@@ -5,7 +5,7 @@ import {createServer} from 'node:net'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {randomBytes,createHash} from 'node:crypto'
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs'
+import {cpSync,constants,mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createInterface} from 'node:readline'
@@ -36,9 +36,12 @@ export async function lab(run){
   const outfile=join(dir,'worker.mjs')
   await build({absWorkingDir:process.cwd(),entryPoints:[cfg.main],outfile,bundle:true,format:'esm',target:'es2022',external:['cloudflare:*']})
   cfg.main=outfile
-  cfg.assets.directory=resolve('dist')
+  // A concurrent browser build invalidates Wrangler's asset watcher.
+  // Keep the downloaded client and every poll on the same local snapshot.
+  cfg.assets.directory=join(dir,'dist')
+  cpSync(resolve('dist'),cfg.assets.directory,{recursive:true,mode:constants.COPYFILE_FICLONE})
   const source=readFileSync('../viewer/game/agent.mjs')
-  const built=readFileSync('dist/agent.mjs')
+  const built=readFileSync(join(cfg.assets.directory,'agent.mjs'))
   assert(built.equals(source),'The download is stale. Run npm run build.')
   const config=join(dir,'wrangler.json')
   writeFileSync(config,JSON.stringify(cfg),{mode:0o600})
@@ -79,7 +82,7 @@ export async function lab(run){
    }
    await api('profile',owner,{name:card.name,interests:card.interests,bio:'',style:i})
    const {code}=await api('pair',owner,{})
-   const {id}=await call(['claim','--client',card.client],code+'\n')
+   const {id}=await call(['claim','--client',card.client],origin+'/rooms#invite='+code+'\n')
    const watcher=start(['watch',id,'--timeout','300','--interval','1'])
    watcher.stdin.end()
    const lines=createInterface({input:watcher.stdout})
@@ -89,9 +92,17 @@ export async function lab(run){
    return {...card,id,events,watcher,cmd:(action,...rest)=>call([action,id,...rest]),
     reject:(action,...rest)=>call([action,id,...rest],'',1),look:()=>call(['look',id,'--here'])}
   }
+  // A synthetic human uses the same enter, movement and consent paths as
+  // a ghost. The token stays in this closure, separate from native tools.
+  async function joinGhost(name){
+   const token='human_'+key()
+   await api('enter',token,{name})
+   return {look:()=>api('state',token),walk:place=>api('walk',token,{place}),
+    say:(text,to,gid)=>api('say',token,{text,to,gid,shareWithAgents:true})}
+  }
   const sandbox=join(dir,'empty')
   mkdirSync(sandbox)
-  await run({sandbox,joinAgent,state:()=>api('state'),hash:createHash('sha256').update(downloaded).digest('hex'),
+  await run({origin,script,sandbox,joinAgent,joinGhost,state:()=>api('state'),hash:createHash('sha256').update(downloaded).digest('hex'),
    signal:(data,status=200,auth=bridge)=>api('environment',auth,{ttl:600,at:Date.now(),...data},status)})
  }finally{
   await Promise.all([...children].map(async p=>{const close=once(p,'exit');p.kill('SIGTERM');await close}))

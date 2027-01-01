@@ -5,12 +5,15 @@
   "private":true,
   "engines":{"node":">=24"},
   "scripts":{
-    "setup":"git submodule update --init && npm ci --prefix atelier/viewer && npm ci --prefix play",
+    "setup":"node kit/setup.mjs && npm ci --prefix atelier/viewer && npm ci --prefix play",
     "build":"npm run build --prefix play",
+    "company":"node play/studio-agents/control.mjs",
+    "preview:growth":"npm run build && node play/preview-growth.mjs",
     "benchmark":"npm run build && node play/benchmark.mjs",
     "benchmark:residents":"node play/resident-benchmark.mjs",
     "test":"npm test --prefix play",
     "dev":"npm run build && npm run dev --prefix play",
+    "check:assets":"node play/check-assets.mjs",
     "deploy":"npm run deploy --prefix play"
   }
 }

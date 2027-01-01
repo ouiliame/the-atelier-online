@@ -1,10 +1,27 @@
 // The furnishings, collision map and walking paths are shared with the game.
 // A seat or operator pivot is inside its reserved collider. Only the short
 // stride between that pivot and its clear approach can leave the walk grid.
-import {seats,spawns,spots,clear} from './floor.js'
+import {seats,spawns,spots,clear,conference} from './floor.js'
 import {route} from './routes.js'
+import {seatTarget} from './seating.js'
 
-export const hearing=3.25
+export const hearing=4, passBy=6, conversationRange=9
+// The closed meeting room and the service core block speech. Chairs, tables
+// and a slightly misplaced visitor on the edge of an area do not.
+export function withinVoice(a,b,range){
+ if(!a||!b||!(dist(a,b)<=range))return false
+ const door=conference.door
+ const inside=p=>p.x<door.x+door.width/2&&p.z>door.z
+ if(inside(a)!==inside(b))return false
+ const steps=Math.ceil(dist(a,b)*4)
+ for(let i=1;i<steps;i++){
+  const x=a.x+(b.x-a.x)*i/steps,z=a.z+(b.z-a.z)*i/steps
+  if((x>21.55&&x<27.1&&z< -13.73)||(x>27.1&&x<32.92&&z< -11.45)||
+    (x>27.03&&x<30.77&&z< -9.17)||(x>33.57&&x<36.7&&z> -7.42))return false
+ }
+ return true
+}
+export const circlePlace=p=>p?.gid&&p.trip?.chatPlace||p?.place
 export const roamSpeed=2.35 // metres per second for human input and server checks
 export const bakery={x:24.43,z:-11.22}
 export function faceCounter(pos){
@@ -31,7 +48,7 @@ const piano=offset(keys,.46),canvas=offset(artist,.48)
 const coffee=station('coffee'),snacks=station('snacks')
 // Move each end of the counter gathering a hand's breadth towards the
 // other. Both fixtures stay in reach while everyone can hear each other.
-const inset=(snacks.x-coffee.x-hearing+.08)/2
+const inset=(snacks.x-coffee.x-3.25+.08)/2
 const kitchen=[
  facing(coffee.x+inset,coffee.z,offset(coffee,.68)),
  facing(snacks.x-inset,snacks.z,offset(snacks,.93)),
@@ -100,8 +117,11 @@ export function planShift(p,slot,now){
  }
  return pathBetween(p,p.place,slot,now)
 }
-function pathBetween(p,place,slot,now,via){
- const a=p.roam?{...xy(p.roam),door:p.roam}:at(p.place,p.slot),b=at(place,slot)
+export function planSeat(p,target,now){
+ return pathBetween(p,null,null,now,null,target)
+}
+function pathBetween(p,place,slot,now,via,b=at(place,slot)){
+ const a=p.roam?{...xy(p.roam),door:p.roam}:at(p.place,p.slot)
  if(!a||!b||p.trip?.end>now)return null
  const steps=via?[...via,b.door]:dist(a.door,b.door)<1e-6?[b.door]:route(a.door,b.door)
  if(!steps.length||dist(steps.at(-1),b.door)>.005)return null
@@ -111,9 +131,12 @@ function pathBetween(p,place,slot,now,via){
  return {from:p.place,slot:p.slot,start:now,end,path}
 }
 export function positionAt(p,now){
- if(p.roam)return {...xy(p.roam),yaw:p.roam.yaw,pose:'idle',walking:false}
- const {trip:t}=p,seat=at(p.place,p.slot)
+ const {trip:t}=p
  if(!t||t.end<=now){
+  const selected=seats[p.doing?.seat??p.activity?.seat]
+  if(selected)return {...xy(selected),yaw:selected.yaw,pose:'sit',walking:false}
+  if(p.roam)return {...xy(p.roam),yaw:p.roam.yaw,pose:'idle',walking:false}
+  const seat=at(p.place,p.slot)
   if(!seat)return null
   return {...xy(seat),yaw:seat.yaw,pose:seat.pose,walking:false}
  }
@@ -133,7 +156,7 @@ export function freeOrigin(p,now){
  const {x,z,yaw}=pos
  if(clear(x,z))return {x,z,yaw}
  const trip=p.trip
- const seats=[at(p.place,p.slot)]
+ const seats=[seatTarget(p.doing?.seat??p.activity?.seat)||at(p.place,p.slot)]
  if(pos.walking){
   const start=at(trip.from,trip.slot)
   if(start&&dist(start,trip.path[0])<.0001)seats.push(start)
@@ -143,7 +166,13 @@ export function freeOrigin(p,now){
  return {...xy(seat.door),yaw}
 }
 export function near(p,q,now){
- if(!p||!q||p===q||p.place!==q.place||p.place==='entry')return false
+ if(!p||!q||p===q||circlePlace(p)!==circlePlace(q))return false
+ const same=!!p.gid&&p.gid===q.gid
+ const pair=same&&p.partner===q.id&&q.partner===p.id
+ const talking=same&&(pair||p.chatUntil>now&&q.chatUntil>now)
+ // The landing is silent. The bench at the far end of the floor has
+ // its own small conversation, inaccessible from the spawn points.
+ if(!pair&&circlePlace(p)==='entry'&&(!p.roam||!q.roam||![p,q].some(v=>(v.doing||v.activity)?.id==='sit')))return false
  const a=positionAt(p,now),b=positionAt(q,now)
- return !!a&&!!b&&!a.walking&&!b.walking&&dist(a,b)<=hearing
+ return !!a&&!!b&&(talking||!a.walking&&!b.walking)&&withinVoice(a,b,talking?conversationRange:hearing)
 }

@@ -1,0 +1,57 @@
+/* Keep the meter in the existing button so the scene never gets another overlay. */
+[data-graphics] small{font-variant-numeric:tabular-nums;font-size:13px;min-width:24px;color:#f9d19d;line-height:1.1}
+[data-graphics] small::after{content:" fps";font-size:10px;display:block}
+[data-graphics]:has(small:not([hidden])) svg{display:none}
+#gameGraphics{width:38px;color:#f3d7ad;flex:none}
+#gameGraphics:hover{color:white}
+#graphics{
+ --glint:#e9bb81;--leafText:#ffeeda;
+ width:min(396px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);
+ padding:18px 22px 21px;color:var(--leafText);border:1px solid #d9a56799;border-radius:12px;
+ background:linear-gradient(150deg,#361520fa,#180b12fa);box-shadow:0 20px 60px #11030a80,inset 0 0 0 4px #210e16;
+ overscroll-behavior:contain
+}
+#graphics::backdrop{background:#10060c58}
+.graphicsTop{display:flex;align-items:center;gap:13px;padding:0 0 14px 7px}
+.graphicsTop>svg{width:26px;height:32px;color:var(--glint)}
+#graphics h2{margin:0;font:400 32px/1.12 var(--serif);letter-spacing:-.03em}
+.graphicsTop button{margin-left:auto;width:44px;margin-right:-8px;color:var(--glint)}
+.graphicsTop button:hover{color:white}
+#graphics fieldset{padding:0;border:0;margin:0;display:grid;gap:3px;min-width:0}
+#graphics label{display:flex;align-items:center;gap:7px;cursor:pointer}
+#graphics fieldset label{gap:13px;padding:12px 12px 13px;border:1px solid transparent;border-radius:6px}
+#graphics input{min-height:0;border:0;padding:0;box-shadow:none;margin:0;width:16px;height:16px;flex:none;accent-color:var(--glint);cursor:pointer}
+#graphics label:has(input:focus-visible){outline:2px solid var(--glint);outline-offset:0}
+#graphics fieldset label:hover{background:#ffedd30d}
+#graphics fieldset label:has(:checked){background:#edb77516;border-color:#f0bc7380}
+#graphics b{display:block;font:400 22px/1.12 var(--serif)}
+#graphics small,#graphics p{display:block;color:#d8bfb3;font-size:12px;line-height:1.42;font-weight:520}
+#graphics small{margin-top:4px}
+#graphics p{margin:3px 4px 0}
+.graphicsMeter{margin-top:14px;border-top:1px solid #f6cba138;padding:5px 4px 0;color:var(--glint);display:flex;align-items:center;gap:14px;font:650 13px/1.4 Manrope,sans-serif;font-variant-numeric:tabular-nums}
+.graphicsMeter label{margin-left:auto;color:var(--leafText);min-height:44px}
+@media(prefers-reduced-motion:no-preference){
+ #graphics[open]{animation:unveilQuality .16s ease-out}
+ #graphics fieldset label{transition:border-color .16s,background .16s}
+ @keyframes unveilQuality{from{opacity:0;transform:translateY(6px) scale(.99)}}
+}
+@media(max-width:759px){
+ .footLinks{gap:6px}
+ .footLinks #lobbyGraphics{width:40px}
+ #lobbyGraphics span{display:none}
+ .inside #localPlace{max-width:calc(100vw - 261px)}
+ .inside #panel .shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
+}
+@media(max-width:500px){
+ .footLinks{gap:0}
+ .footLinks>:is(#lobbyWeek,#lobbyCinema){min-width:44px;font-size:0;gap:0}
+ #inFrame{max-width:calc(100vw - 244px)}
+ body:not(.lobby,.inside,.watching,.observing) .tools{gap:0}
+ body:not(.lobby,.inside,.watching,.observing) .tools>:is(button,a){min-width:38px}
+}
+@media(max-width:370px),(max-height:520px){
+ #graphics{padding:10px 14px 14px}
+ #graphics fieldset label{padding:7px 9px}
+ .graphicsTop{padding-bottom:4px}
+ .graphicsMeter{gap:7px;margin-top:6px;font-size:12px}
+}

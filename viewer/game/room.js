@@ -8,6 +8,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {loadRoom,refineRoom} from '../../atelier/viewer/web-loader.js'
 import {fixtures} from '../../atelier/viewer/fixtures.js'
+import {dressing} from './dressing.js'
 import {drapery} from '../../atelier/viewer/drapery.js'
 import {skies,solarSettings,defaultDate,presetTime} from '../../atelier/viewer/solar.js'
 import {conditions} from '../../atelier/viewer/weather.js'
@@ -25,6 +26,8 @@ import {atmosphere} from '../../atelier/viewer/atmosphere.js'
 import {printJobs} from './prints.js'
 import {avatar} from './avatar.js'
 import {chairModels} from './chair-models.js'
+import {quality} from './quality.js'
+import {blocks,carve,present} from './batches.js'
 
 const coarse=matchMedia('(pointer:coarse)').matches
 export const sound=spatial()
@@ -62,24 +65,7 @@ function openConference(model){
  })
 }
 
-function batch(layer){
- const byKey=new Map()
- layer.traverseVisible(o=>{
-  if(!o.isMesh||o.userData.rigidProp||o.isInstancedMesh||o.isSkinnedMesh||o.children.length||o.morphTargetInfluences||Array.isArray(o.material)||o.material.transparent||o.matrixWorld.determinant()<=0)return
-  const key=o.geometry.id+'|'+o.material.id
-  if(!byKey.has(key))byKey.set(key,[])
-  byKey.get(key).push(o)
- })
- const local=layer.matrixWorld.clone().invert()
- for(const parts of byKey.values()){
-  if(parts.length<4)continue
-  const first=parts[0],mesh=new T.InstancedMesh(first.geometry,first.material,parts.length)
-  mesh.name=first.name
-  parts.forEach((o,i)=>{mesh.setMatrixAt(i,new T.Matrix4().multiplyMatrices(local,o.matrixWorld));o.removeFromParent()})
-  layer.add(mesh)
- }
-}
-export async function openRoom(canvas,progress){
+export async function openRoom(canvas,progress,{autoResize=true}={}){
  const payload=loadRoom(progress)
  const renderer=new T.WebGLRenderer({canvas,powerPreference:'high-performance',antialias:false})
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
@@ -98,6 +84,7 @@ export async function openRoom(canvas,progress){
  scene.add(model);model.updateMatrixWorld(true)
  botany(model);decor(model);rooms(model);projection(model);transom(model);fixtures(model)
  openConference(model)
+ dressing(model)
  const blinds=rollerShades(model)
  const water=drapery(model)
  model.children.find(o=>/^06/.test(o.name))?.add(sound.root)
@@ -125,7 +112,6 @@ export async function openRoom(canvas,progress){
  const tree=model.children.length===1&&!/^\d\d/.test(model.children[0].name)?model.children[0]:model
  tree.children.slice().sort((a,b)=>a.name.localeCompare(b.name)).forEach(obj=>{
   layers.push({obj})
-  if(!/^(02|03)/.test(obj.name))batch(obj)
   obj.traverse(o=>{
    if(!o.isMesh)return
    const list=[o.material].flat()
@@ -143,6 +129,13 @@ export async function openRoom(canvas,progress){
  scene.add(guests)
  guests.add(chairs.ghost)
  const dummy=new T.Group();dummy.visible=false
+ // City pieces are only ever seen through a window, and the hills arrive as
+ // one 12 km mesh. Cut that up so a wall can hide it.
+ // The survey groups buildings by bearing, so each wedge spans near and far.
+ const beyond=[],hills=[],facades=[]
+ light.sky.traverse(o=>{if(o.isMesh&&o!==light.sky)(o.name==='San Francisco hills'?hills:/facades/.test(o.name)?facades:beyond).push(o)})
+ const outside=[...beyond,...carve(hills,2600),...carve(facades,4000)]
+ const solid=blocks(model,renderer,{floor:tree.children.find(o=>/^01/.test(o.name)),outside})
  const ground=contactMap(renderer,model,[...layers,{obj:chairLayer}],{root:dummy},materials,coarse)
  let revision=0,settings,weather='',refined=false
  let party=false
@@ -183,12 +176,56 @@ export async function openRoom(canvas,progress){
   }
   return actor
  }
+ // The plate and its mirror cull the room; the live pass culls the cast.
+ // A settled plate is kept and studied, so it draws everything in frame. The
+ // shortcut behind walls, good to a few pixels, is for a moving camera.
+ let studied=true,hurried=false
+ const show=(lens,mirror)=>solid.cull(lens,mirror,studied,hurried)
+ const away=[],machinery=[],ball=new T.Sphere()
+ for(const group of cast.groups)group.traverse(o=>{
+  if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||!o.frustumCulled||o.geometry.attributes.position.usage===T.DynamicDrawUsage)return
+  o.geometry.boundingSphere||o.geometry.computeBoundingSphere()
+  machinery.push(o)
+ })
+ // The room's own transforms change with its revision. Refreshing 1,400 of
+ // them on every pass of a walk is wasted; catch any stragglers in passing.
+ let known=-1,stale=0
+ const settle=model.updateMatrixWorld
+ model.updateMatrixWorld=function(force){if(force)settle.call(this,force)}
+ function refresh(){
+  if(known===revision&&++stale<20)return
+  known=revision;stale=0
+  settle.call(model);solid.sync();show(null);solid.prune()
+ }
+ present(renderer,(world,lens)=>{
+  if(world!==scene)return
+  if(model.visible){show(renderer.shadowMap.needsUpdate?null:lens,lens!==camera);solid.rest(true)}
+  else if(lens===camera){
+   solid.look(camera,false,false)
+   for(const o of actors.residents){
+    if(!o.visible||!o.parent?.visible)continue
+    const {x,y,z}=o.position
+    if(o.parent===guests&&!solid.sees(x-1,y-.3,z-1,x+1,y+2.4,z+1)){o.visible=false;away.push(o)}
+   }
+   for(const o of machinery){
+    if(!o.visible)continue
+    const {center:c,radius:r}=ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld)
+    if(!solid.sees(c.x-r,c.y-r,c.z-r,c.x+r,c.y+r,c.z+r)){o.visible=false;away.push(o)}
+   }
+  }
+ },world=>{
+  if(world!==scene)return
+  for(const o of away.splice(0))o.visible=true
+  if(model.visible)solid.rest(false)
+ })
  function resize(){
   const w=canvas.clientWidth||1,h=canvas.clientHeight||1
   renderer.setPixelRatio(Math.min(2,Math.max(1,devicePixelRatio),Math.sqrt((coarse?1510000:3290000)/(w*h))))
   renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();revision++
  }
- window.addEventListener('resize',resize);resize()
+ // The social scene owns its canvas and camera. A second resize listener
+ // would briefly allocate the wrong buffer whenever its viewport changes.
+ if(autoResize){window.addEventListener('resize',resize);resize()}
  const collection=exhibits(model,prep,lamps,()=>revision++)
  let sparring=false,afterHours=false,quiet=false
  const residents=cast.residents.slice()
@@ -200,21 +237,50 @@ export async function openRoom(canvas,progress){
   revision++
  }
  const print=cast.machine.unit&&printJobs(cast.machine.unit,prep)
+ const stance=new T.Matrix4()
+ let ceiling=3,detail=false,tempo=quality(renderer.getContext(),{ceiling})
+ function setOutput(w,h,settings){
+  if(settings.ceiling!==ceiling){
+   ceiling=settings.ceiling
+   tempo=quality(renderer.getContext(),{ceiling})
+  }
+  detail=settings.detail
+  // Allocate once. The old plate has the same camera but the wrong
+  // resolution, so invalidate it without rebuilding the light or shadows.
+  renderer.setDrawingBufferSize(w,h,settings.ratio)
+  revision++
+ }
+ let gliding=false
  function draw(seconds,moving,dueling,printed,world,blend=1){
   if(dueling!==sparring){sparring=dueling;light.stage(sparring);revision++}
   camera.updateMatrixWorld();water.update(seconds,camera);if(!afterHours)cast.pose(seconds,camera)
-  collection(world?.placed,camera)
+  collection(world?.placed,camera,world?.bulbs)
   print?.(seconds,printed,world,camera)
   const shading=blinds(world?.shades,seconds)
   if(pieces.sync(world?.props,seconds)||shading){renderer.shadowMap.needsUpdate=true;revision++}
+  refresh()
   ground.update(true)
   sound.update(camera,{id:'Studio',party},!quiet,true,seconds)
   if(post){
-   post.economy(moving);post.detail(false)
+   // A cinematic drift moves the lens a little on every frame. A cut moves
+   // it once, and should land on a complete plate.
+   const moved=!stance.equals(camera.matrixWorld),drifting=moved&&gliding&&!moving
+   gliding=moved;stance.copy(camera.matrixWorld)
+   studied=!moving&&!drifting;hurried=moving
+   post.economy(moving);post.pace(tempo.share,drifting);post.detail(detail)
    actors.token=revision+','+camera.matrixWorld.elements.join(',')+','+camera.fov
    post.frame(scene,settings,moving,seconds,actors);post.show(blend,seconds)
+   if(moving||drifting)tempo.sample()
   }else renderer.render(scene,camera)
-  if(!refined){refined=true;refineRoom(model,scene,materials,()=>revision++)}
+  if(!refined){refined=true;refineRoom(model,scene,materials,renderer,()=>revision++)}
  }
- return {hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
+ // Link every shader while the loading screen is up. Left to the first cut
+ // that shows a new surface, each one stops the picture for a few frames.
+ const understudy=avatar(0),linear=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType})
+ prep(understudy.root);guests.add(understudy.root)
+ if(post)renderer.setRenderTarget(linear)
+ try{await Promise.race([Promise.all([post?.prepare(),renderer.compileAsync(scene,camera)]),new Promise(r=>setTimeout(r,6000))])}catch{}
+ renderer.setRenderTarget(null)
+ understudy.root.removeFromParent();linear.dispose()
+ return {prep,setOutput,touch(){renderer.shadowMap.needsUpdate=true;revision++},hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
 }

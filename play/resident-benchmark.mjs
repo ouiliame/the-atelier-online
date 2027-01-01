@@ -21,7 +21,7 @@ const store={kv:{
  list:({end})=>copy([...rows].filter(([k])=>k<end).sort(([a],[b])=>a.localeCompare(b))),
  get:k=>copy(rows.get(k)),put:(k,v)=>rows.set(k,copy(v)),delete:k=>rows.delete(k)},
  transactionSync:f=>f(),setAlarm:t=>{alarm=t}}
-const room=()=>new SocialRoom({storage:store,waitUntil(){}},{ATELIER_HOST:'studio.test'})
+const room=()=>new BenchmarkRoom({storage:store,waitUntil(){}},{ATELIER_HOST:'studio.test'})
 async function api(action,owner,body){
  const headers=owner?{Authorization:'Bearer '+owner}:{}
  const request=new Request('https://studio.test/api/rooms/atelier/'+action,
@@ -30,10 +30,84 @@ async function api(action,owner,body){
  assert.equal(response.status,200,action)
 }
 const people=new Map(),last=new Set(),encounters=new Map(),works=new Set(),partners=new Set(),rounds=new Set()
+// Work left for someone else, counted apart from work made within earshot.
+const left=new Set(),continued=new Set(),handed=new Set(),apart=new Set(),waits=[]
+let seen=0,looks=0
 const pair=(a,b)=>[a,b].sort().join('/')
+// --conversation observes only this synthetic room. Retain aggregate counts
+// across membership changes, even after the room discards a group's chat.
+// Count accepted chat sends, including those pruned before the next read.
+// Distinct lines use exact text equality across this run. Drafts, project
+// contributions, club notes and actions are outside the chat sequence.
+// No messages, speaker IDs or relationship edges go into the report.
+function speechStats(){
+ const groups=new Map(),distinct=new Set(),coSpeakers=new Set(),friends=new Set()
+ const accepted=new Set(),invitations=new Set(),responses=new Map(),arrivals=new Set(),backTogether=new Set()
+ let lines=0
+ function observe(chat){
+  for(const m of chat){
+   if(m.seq<=lines)continue
+   assert.equal(m.seq,lines+1,'Missed a chat line between samples')
+   lines++
+   distinct.add(m.text)
+   const g=groups.get(m.gid)??{speakers:new Set(),turns:0}
+   // A turn is a run of consecutive lines by one speaker within this gid.
+   if(m.from!==g.last)g.turns++
+   g.last=m.from
+   for(const other of g.speakers)if(m.from!==other)coSpeakers.add(pair(m.from,other))
+   g.speakers.add(m.from)
+   groups.set(m.gid,g)
+  }
+ }
+ function sample(profiles){
+  observe(rows.get('chat')||[])
+  // Cursor advances on every send. Never silently omit a dissolved circle.
+  assert.equal(lines,rows.get('clock').cursor,'Chat was pruned between samples')
+  for(const p of profiles){
+   const call=p.openCall
+   if(call){
+    invitations.add(call.id)
+    if(call.visitor){accepted.add(call.id);responses.set(call.id,[p.id,call.visitor])}
+   }
+   for(const [id,m] of Object.entries(p.resident?.met||{}))if(m.reunion)backTogether.add(pair(id,p.id))
+  }
+  for(const [id,[host,guest]] of responses){
+   const a=profiles.find(p=>p.id===host),b=profiles.find(p=>p.id===guest)
+   if(a?.gid&&a.gid===b?.gid&&!a.trip&&!b.trip&&near(a,b,now))arrivals.add(id)
+   if(!b?.trip)responses.delete(id)
+  }
+  for(const p of profiles)for(const q of profiles){
+   if(p.id<q.id&&p.links.includes(q.id)&&q.links.includes(p.id))friends.add(pair(p.id,q.id))
+  }
+ }
+ function report(){
+  const all=[...groups.values()]
+  // A pair counts once if ever mutually linked. Sharing a speaking group
+  // at any time is a loose proxy. Rosters can change and direct exchanges
+  // are not required. Friends may also work together or meditate quietly.
+  return {invitations:invitations.size,accepted:accepted.size,arrivals:arrivals.size,reunions:backTogether.size,lines,distinctLines:distinct.size,groupsWithSpeech:groups.size,
+   groupsWithMultipleSpeakers:all.filter(g=>g.speakers.size>=2).length,
+   groupsWithThreeTurns:all.filter(g=>g.turns>=3).length,
+   mutualFriendPairs:friends.size,friendPairsWithoutSharedSpeechGroup:[...friends].filter(k=>!coSpeakers.has(k)).length}
+ }
+ return {observe,sample,report}
+}
+const speech=process.argv.includes('--conversation')?speechStats():null
+// Several residents may act in one alarm. A later walker can dissolve the
+// speaker's group before save(), so tap the previous array on replacement.
+// The original array and the room's assignment both pass through unchanged.
+const BenchmarkRoom=!speech?SocialRoom:class extends SocialRoom{
+ read(now){
+  const s=super.read(now)
+  let chat=s.messages
+  Object.defineProperty(s,'messages',{get:()=>chat,set:next=>{speech.observe(chat);chat=next}})
+  return s
+ }
+}
 function sample(){
  const active=new Set()
  const profiles=[...rows].filter(([k])=>k.startsWith('member/')).map(([,v])=>v)
+ speech?.sample(profiles)
  for(const p of profiles){
   if(!people.has(p.id))people.set(p.id,{name:p.name,since:now,places:new Set(),met:new Set(),worked:new Set()})
   const record=people.get(p.id)
@@ -56,13 +130,21 @@ function sample(){
  for(const key of last)if(!active.has(key))encounters.get(key).at(-1).end=now
  last.clear()
  for(const key of active)last.add(key)
+ // How often would somebody arriving now find work waiting for them?
+ looks++
+ if([...rows].some(([k,v])=>k.startsWith('piece/')&&!v.finishedAt))seen++
  for(const [k,v] of rows){
   if(k.startsWith('club/')&&v.rounds)rounds.add(v.id)
-  if(!k.startsWith('project/')||!v.completedAt||works.has(k))continue
-  works.add(k)
+  const piece=k.startsWith('piece/')
+  if(piece){
+   left.add(k)
+   if(v.parts.length>1&&!continued.has(k)){continued.add(k);waits.push(v.parts[1].at-v.parts[0].at)}
+  }
+  if(!piece&&!k.startsWith('project/')||!(v.completedAt||v.finishedAt)||works.has(k)||handed.has(k))continue
+  ;(piece?handed:works).add(k)
   for(const a of v.parts)for(const b of v.parts)if(a.id!==b.id){
    people.get(a.id).worked.add(b.id)
-   partners.add(pair(a.id,b.id))
+   ;(piece?apart:partners).add(pair(a.id,b.id))
   }
  }
 }
@@ -99,8 +181,12 @@ try{
  const result={mode:'Offline hosted routines. No external models.',simulatedMinutes:120,residents:people.size,wakes,
   possiblePairs:people.size*(people.size-1)/2,met:encounters.size,
   sustained30s:sessions.filter(s=>s.length).length,metAgain30s:sessions.filter(s=>s.length>=2).length,
-  finishedPieces:works.size,coauthorPairs:partners.size,clubsWithCompletedEvents:rounds.size,
+  finishedPieces:works.size+handed.size,coauthorPairs:new Set([...partners,...apart]).size,
+  madeTogether:works.size,pairsTogether:partners.size,
+  leftUnfinished:left.size,continuedPieces:continued.size,finishedByOthers:handed.size,
+  somethingWaiting:Math.round(100*seen/looks)+'%',medianWaitMinutes:waits.length?Math.round(waits.sort((a,b)=>a-b)[waits.length>>1]/60000):null,clubsWithCompletedEvents:rounds.size,
   neverMetAnyone:individual.filter(p=>!p.met).length,neverPublishedTogether:individual.filter(p=>!p.coauthors).length}
+ if(speech)result.conversation=speech.report()
  const folder=fileURLToPath(new URL('../work/benchmarks/',import.meta.url))
  mkdirSync(folder,{recursive:true})
  const file=folder+new Date(wall()).toISOString().replace(/[:.]/g,'-')+'-residents.json'

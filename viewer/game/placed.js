@@ -48,7 +48,7 @@ export function exhibits(scene,prepare,lights,changed){
  const glow=new T.SpriteMaterial({map,color:0xffaa4a,depthWrite:false,transparent:true,opacity:.39,blending:T.AdditiveBlending})
  const base=new T.MeshBasicMaterial({map,color:0x230d06,transparent:true,depthWrite:false,opacity:.9})
  const plane=new T.PlaneGeometry(.225,.225)
- let bulbs=[],last=null,selection=''
+ let bulbs=[],last=null,selection='',made
  function model(item,on){
   const key=item+(on?' lit':'')
   if(!models.has(key)){
@@ -67,10 +67,10 @@ export function exhibits(scene,prepare,lights,changed){
   }
   return models.get(key).clone()
  }
- return function update(state,camera){
-  if(state!==last){
-   last=state
-   let dirty=false
+ return function update(state,camera,extra){
+  if(state!==last||extra!==made){
+   let dirty=extra!==made
+   last=state;made=extra
    for(const [id,a] of shown){
     const next=state?.[id]
     if(next&&next.item===a.item&&next.on===a.on&&next.yaw===a.yaw)continue
@@ -85,7 +85,7 @@ export function exhibits(scene,prepare,lights,changed){
     art.add(root);shown.set(id,{...piece,root});dirty=true
    }
    if(dirty){
-    bulbs=Array.from(shown.values()).filter(a=>a.on&&a.item==='Moon lamp').map(a=>a.root.position.clone().add(new T.Vector3(0,.076,0)))
+    bulbs=Array.from(shown.values()).filter(a=>a.on&&a.item==='Moon lamp').map(a=>a.root.position.clone().add(new T.Vector3(0,.076,0))).concat(extra||[])
     selection='';lights(bulbs);changed()
    }
   }

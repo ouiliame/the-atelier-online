@@ -41,7 +41,7 @@ const assets={name:'game-assets',setup(api){
  api.onLoad({filter:/\/life\.js$/},()=>({contents:read('../../atelier/viewer/life.js').replace(/^ for\(const \[i,\{x,z,yaw,kind\}\].*machine.people.*$/m,'').replace('return {day,night,views','return {machine,day,night,views')}))
  api.onLoad({filter:/\/printer\.js$/},()=>({contents:read('../../atelier/viewer/printer.js').replace('return {root,setActive,pose,live,bed,slider,head,reel}', 'return {root,setActive,pose,live,bed,slider,head,reel,update,melt,progress}')}))
  api.onLoad({filter:/\/machines\.js$/},()=>({contents:read('../../atelier/viewer/machines.js').replace('root,pose,views,people,activate','root,pose,views,people,unit,activate')}))
- api.onLoad({filter:/\/web-loader\.js$/},()=>({contents:"import * as T from 'three';\n"+read('../../atelier/viewer/web-loader.js').replace('async function loadRoom(){','export async function loadRoom(progress){').replace(/if\(autoOpen\|\|.*$/m,'progress(pct)').replace('function refineRoom(){','export function refineRoom(model,scene,materials,paint){').replace('revision++;paint()','paint()')}))
+ api.onLoad({filter:/\/web-loader\.js$/},()=>({contents:"import * as T from 'three';\n"+read('../../atelier/viewer/web-loader.js').replace('async function loadRoom(){','export async function loadRoom(progress){').replace(/if\(autoOpen\|\|.*$/m,'progress(pct)').replace('function refineRoom(){','export function refineRoom(model,scene,materials,renderer,paint){').replace('revision++;paint()','paint()')}))
 }}
 const bundle=entry=>build({absWorkingDir:here,nodePaths:[resolve(root,'atelier/viewer/node_modules')],plugins:[assets],entryPoints:[entry],bundle:true,write:false,minify:true,legalComments:'inline',target:'es2022',define:{LIGHT_FILE:JSON.stringify(irradiance),ROOM_FILES:JSON.stringify(pages),SURFACE_FILES:JSON.stringify(textures),ROOM_SIZE:String(size)}})
 const result=await bundle('main.js')
@@ -72,7 +72,7 @@ put('play.html',read('index.html').replace('<!--preload-->',[irradiance,...pages
 const social=(await bundle('social.js')).outputFiles[0].contents
 const socialHash=createHash('sha256').update(social).digest('hex').slice(0,12)
 put('rooms.js',social)
-const styles=['social.css','owner-hud.css','entry-menu.css'].map(read).join('\n')
+const styles=['social.css','owner-hud.css','entry-menu.css','studio-events.css','explore.css','agent-marks.css','minimap.css','needs.css','continuity.css','graphics-menu.css','paper-theatre.css','folio.css'].map(read).join('\n')
 put('rooms.html',read('social.html').replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/touch.png"></head>').replace('/*design*/',()=>styles).replace('rooms.js','rooms.js?v='+socialHash).replace('<!--libraries-->',()=>'<script type="text/plain" id="credits">'+licenses+'</script>'))
 copyFileSync(resolve(out,'rooms.html'),resolve(out,'index.html'))
 for(const [size,file] of [[180,'touch.png'],[192,'icon-192.png'],[512,'icon-512.png']]){
@@ -80,5 +80,9 @@ for(const [size,file] of [[180,'touch.png'],[192,'icon-192.png'],[512,'icon-512.
  put(file,await sharp({create:{width:size,height:size,channels:4,background:'#240b15'}}).composite([{input:mark}]).png().toBuffer())
 }
 for(const file of ['agent.mjs','join.md','manifest.webmanifest'])copy(file)
+if(process.env.BENCH){
+ put('render-bench.js',(await bundle('render-bench.js')).outputFiles[0].contents)
+ copy('render-bench.html')
+}else for(const file of ['render-bench.js','render-bench.html'])rmSync(resolve(out,file),{force:true})
 console.log('Rooms build',socialHash)
 console.log('Game build',hash,pages.length,'model parts',textures.length,'high resolution surfaces')

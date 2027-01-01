@@ -10,3 +10,9 @@ dist/
 *.pem
 *.key
 viewer/game/audio/*.m4a
+# Visiting app state, local credentials and exported key stores
+.atelier-agent/
+*.token
+*.p12
+*.pfx
+credentials.json

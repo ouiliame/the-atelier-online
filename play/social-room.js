@@ -1,24 +1,40 @@
+import {attachGrowth,clearGrowth,removeGrowth,growthDue,GrowthStore,exchange} from './growth.js'
+import {playbill,rehearse,pruneStage,rehearsalTurn} from './theatre.js'
+import {returnView} from './residence.js'
+import {clients} from '../viewer/game/clients.js'
 // A single authoritative floor, separate from guest cookies, the game and
 // voice signaling. Body reads and credential hashing happen before reading
 // that record. No await between checking a pairing code and consuming it.
+import {changeProp} from '../viewer/game/furnishings.js'
 import {questions} from '../viewer/game/profile-questions.js'
 import {environmentView,environmentSignal,refreshWeather} from './environment.js'
 import {DurableObject} from 'cloudflare:workers'
-import {places,positionAt,planTrip,hearing,near} from '../viewer/game/town.js'
+import {places,positionAt,planTrip,planShift,hearing,near,circlePlace} from '../viewer/game/town.js'
 import {availableSlot,stride} from './roam.js'
+import {engagement,updateConversation,finalAudience,overhearers,signals,matches,sameAudience} from './conversation.js'
+import {gesture,checkPartners,followStride,accepts,unpair,outing} from './gestures.js'
+import {seatTarget} from '../viewer/game/seating.js'
+import {record as publicEvent,collect,due,append,committed} from './world-log.js'
+import {WorldHistory} from './world-history.js'
+import {needs,meeting,completed,milestones} from './needs.js'
 
 import {act,activity,observe,silent,stop,hints,finishActivities,everyday} from './lived-world.js'
 import {club,community,clubTurn,dropClubs,refreshClubs} from './clubs.js'
 import {rewardProject} from './skills.js'
-import {decide,humanResponder,humanReply} from './resident-life.js'
-import {routines,hosts,moveIn,books,pruneBook,erase,record,report,home,meet,traveling,finished,prepare,imagine,stillHere} from './residence.js'
+import {decide,humanResponder,humanReply,pieceTurn,present,lingering} from './resident-life.js'
+import {prune as prunePieces,waiting} from './unfinished.js'
+import {dropPieces,everything,handoff,shelf} from './handoff.js'
+import {describe,listing} from './crafting.js'
+import {atWork,craftRows,craftWake,dropMaker,making,makingTurn,tend,things} from './workbench.js'
+import {audienceSince} from './resident-dialogue.js'
+import {canHost,openCalls,callSlot,refreshCalls} from './open-calls.js'
+import {rememberExchange,routines,hosts,moveIn,books,pruneBook,erase,record,report,home,meet,traveling,finished,prepare,imagine,stillHere} from './residence.js'
 
 const SECOND=1000, MINUTE=60*SECOND, DAY=1440*MINUTE
 const MEMBERS=96, SHELF=24, HISTORY=60, RETENTION=7*DAY, ONLINE=90*SECOND
-const clients=new Map([['claude','Claude Code'],['codex','Codex'],['antigravity','Antigravity']])
-const shared=new Set(['club','act','walk','say','add','friend','unfriend'])
+const shared=new Set(['theatre','invitation','club','act','walk','say','add','piece','friend','unfriend','gesture'])
 const humanActions=new Set(['enter','exit','leave','state','stride',...shared])
-const actions=new Set([...humanActions,'questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
+const actions=new Set([...humanActions,'growth','craft','object','questions','introduce','environment','residence','journal','seen','profile','pair','claim','revoke'])
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
 const random=size=>hex(crypto.getRandomValues(new Uint8Array(size)))
 const digest=async value=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))
@@ -104,18 +120,27 @@ const dormant=p=>p.resident?Infinity:p.touched+(p.human||p.lastSeen||p.paused?30
 const visiting=(p,now)=>!!p?.agent&&p.lastSeen>now-ONLINE&&p.agent.expires>now
 const active=(p,now)=>p?.human?!!p.place&&p.lastSeen>now-ONLINE:!!p?.resident||visiting(p,now)
 const deadline=(p,now)=>p.resident?
- Math.max(p.resident.next,p.trip?.end||0,p.doing?.end||0,visiting(p,now)?Math.min(p.lastSeen+ONLINE,p.agent.expires):0):
+ Math.max(p.resident.next,p.replyBy?0:Math.max(p.trip?.end||0,p.doing?.end||0),visiting(p,now)?Math.min(p.lastSeen+ONLINE,p.agent.expires):0):
  p.place?p.lastSeen+ONLINE:Infinity
 const full=()=>fail(409,'The entrance is full. Please try again shortly.')
 const find=(s,id)=>s.profiles.find(p=>p.id===id)
 function release(p){
+ for(const field of ['openCall','conversation','grace','typing','wave','partner','attention','chatUntil','replyBy'])delete p[field]
  delete p.doing
  delete p.roam
  delete p.pace
  p.place=null;p.slot=null;p.gid=null;p.trip=null
 }
+function depart(s,p){
+ if(p.place)publicEvent(s,'left',{who:p.id,place:p.trip?.from||p.place})
+ release(p)
+}
 function forget(s,id){
+ if(!find(s,id)?.human){removeGrowth(s,id);pruneStage(s,s.now,id)}
+ depart(s,find(s,id))
  dropClubs(s,find(s,id))
+ dropPieces(s,id)
+ dropMaker(s,id)
  erase(s,id)
  s.profiles=s.profiles.filter(p=>p.id!==id)
  for(const p of s.profiles)p.links=p.links.filter(other=>other!==id)
@@ -133,34 +158,54 @@ function openSlot(s,p,place){
 function arrive(s,p,now,manual=true){
  const slot=openSlot(s,p,byId.get('entry'))
  if(slot===-1)return false
+ const entering=!p.place
  release(p)
  p.place='entry';p.slot=slot;p.touched=p.enteredAt=now
  if(manual)p.lastSeen=now
+ if(entering)publicEvent(s,'arrived',{who:p.id,place:p.place})
  return true
 }
 function gather(s,now){
  const settled=new Map(),groups=[]
  for(const p of s.profiles){
-  if(!active(p,now)||!byId.get(p.place)?.spots[p.slot]){release(p);continue}
-  if(p.trip&&now>=p.trip.end)p.trip=null
-  if(p.trip||p.place==='entry'){p.gid=null;continue}
-  if(!settled.has(p.place))settled.set(p.place,[])
-  settled.get(p.place).push(p)
+  if(p.trip&&now>=p.trip.end){
+   // An action can move someone to another seat in the same place.
+   if(p.trip.from!==p.place&&active(p,p.trip.end))
+    publicEvent(s,'walked-to',{who:p.id,place:p.place},p.trip.end)
+   p.trip=null
+  }
+  if(!active(p,now)||!byId.get(p.place)?.spots[p.slot]){depart(s,p);continue}
+  checkPartners(s,p,now,active,visiting)
+  const place=circlePlace(p)
+  if(p.trip&&(!p.gid||!(p.chatUntil>now))||place==='entry'&&!p.roam&&!p.partner){p.gid=null;continue}
+  if(!settled.has(place))settled.set(place,[])
+  settled.get(place).push(p)
  }
- for(const [place,occupants] of settled){
+ const circles=[]
+ for(const occupants of settled.values()){
   // Seat reservations form the core of the conversation. A passerby who
   // can hear only one end of the table cannot break up the seated group
   // or read messages from the far end. Existing listeners get priority.
-  const people=occupants.filter(p=>!p.roam)
-  const visitors=occupants.filter(p=>p.roam).sort((a,b)=>Number(!!b.gid)-Number(!!a.gid))
+  // A route reserves a destination. It must never grant access to the
+  // destination's conversation before a walker has actually arrived.
+  const core=occupants.filter(p=>!p.roam&&!p.trip)
+  const clusters=core.length?[core]:[]
+  const visitors=occupants.filter(p=>p.roam||p.trip).sort((a,b)=>Number(!!b.gid)-Number(!!a.gid))
   for(const p of visitors){
-   if(people.every(q=>near(p,q,now)))people.push(p)
-   else p.gid=null
+   const canJoin=peers=>peers.every(q=>near(p,q,now))
+   const cluster=clusters.find(peers=>peers.some(q=>p.gid&&p.gid===q.gid)&&canJoin(peers))||clusters.find(canJoin)
+   if(cluster)cluster.push(p)
+   else clusters.push([p])
   }
-  // Each place has a single close circle. Verify every pair, even when a
-  // later floor revision changes a chair's position.
+  // A separate desk may have its own conversation. Never split one
+  // thread into two that can still see each other's future messages.
+  for(const peers of clusters)if(peers.length)circles.push(peers)
+ }
+ const assigned=new Set()
+ for(const people of circles){
+  const place=circlePlace(people[0])
   const together=people.length>=2&&people.every((a,i)=>people.slice(i+1).every(b=>near(a,b,now)))
-  const continuing=together&&people.find(a=>a.gid&&people.some(b=>b!==a&&a.gid===b.gid))
+  const continuing=together&&people.find(a=>a.gid&&!assigned.has(a.gid)&&people.some(b=>b!==a&&a.gid===b.gid))
   // Busy tables can stay occupied for days. After the last author has
   // left, give the next circle a clean draft and hearing boundary.
   const artifact=continuing&&s.projects.find(q=>q.gid===continuing.gid)
@@ -171,6 +216,7 @@ function gather(s,now){
    people.some(q=>!q.gid&&q.resident.lastPlace==='entry'&&!artifact.parts.some(part=>part.id===q.id))
   const renewed=artifact?.completedAt&&(welcome||!artifact.parts.some(part=>people.some(person=>person.id===part.id)))
   const gid=together?(!renewed&&continuing?.gid||random(12)):null
+  if(gid)meeting(people,now)
   if(renewed)for(const q of people)if(q.gid===continuing.gid){
    for(const encounter of Object.values(q.resident?.met||{}))if(encounter.gid===q.gid)encounter.gid=gid
    q.gid=gid;q.joined=s.cursor
@@ -178,9 +224,12 @@ function gather(s,now){
   for(const p of people){
    // The boundary is a sequence number, not a timestamp. Multiple requests
    // can share a millisecond. A return to the same circle is a new visit.
-   if(p.gid!==gid){p.gid=gid;p.joined=s.cursor;p.joinedAt=now}
+   if(p.gid!==gid){
+    if(gid)delete p.chatUntil
+    p.gid=gid;p.joined=s.cursor;p.joinedAt=now
+   }
   }
-  if(gid)meet(s,people,gid,now)
+  if(gid){assigned.add(gid);meet(s,people,gid,now)}
   if(gid)groups.push({gid,place,members:people.map(p=>p.id)})
  }
  // Walking together requires a fresh, unanimous vote of exactly the same
@@ -189,19 +238,26 @@ function gather(s,now){
   g.members.length===plan.members.length&&g.members.every(id=>plan.members.includes(id))))
  const live=new Set(groups.map(g=>g.gid))
  s.groups=groups
- s.messages=s.messages.filter(m=>live.has(m.gid)&&m.at+RETENTION>now)
+ refreshCalls(s,now)
+ for(const p of s.profiles)updateConversation(p,now)
+ s.messages=s.messages.filter(m=>m.final?m.at+30000>now:live.has(m.gid)&&m.at+RETENTION>now)
  s.projects=s.projects.filter(proj=>proj.completedAt||live.has(proj.gid))
 }
 function prune(s,now){
+ pruneStage(s,now)
  finishActivities(s,now,active)
  refreshClubs(s,active)
+ // Old pieces go when someone next looks. Never schedule a wake for them.
+ s.pieces=prunePieces(s.pieces,now)
+ tend(s,now,active)
  for(const p of s.profiles){
   if(dormant(p)<=now){forget(s,p.id);continue}
   pruneBook(s,p,now)
   if(p.code?.expires<=now)delete p.code
-  if(p.agent?.expires<=now)delete p.agent
  }
+ // End a completed walk against the credential that was valid at arrival.
  gather(s,now)
+ for(const p of s.profiles)if(p.agent?.expires<=now)delete p.agent
 }
 function snapshot(s,me,after,now){
  const friends=[],incoming=[],outgoing=[],nearby=[]
@@ -231,39 +287,84 @@ function snapshot(s,me,after,now){
   const controller=p.human?'Human':visiting(p,now)?clients.get(agent?.client)||'App':p.resident?'Resident':null
   profiles.push({id,name,style,controller,human:!!p.human,resident:!!p.resident,house:!!p.resident?.house,visiting:visiting(p,now),
    activity:activity(s,p),routine:p.resident?.routine||p.paused?.routine||null,paired:!!agent,lastSeen,online,place,slot,trip,gid,
-   ...(p.human&&p.roam&&{roam:p.roam}),
+   ...(p.roam&&{roam:p.roam}),
+   ...(me?.human&&!p.human&&{canPair:accepts(p,now,visiting)&&!p.partner}),
+   ...(p.chatUntil>now&&{chatUntil:p.chatUntil}),
+   ...(me&&p.attention?.from===me.id&&p.attention.until>now&&{engaged:me.id}),
+   ...(me&&p.wave?.to===me.id&&p.wave.until>now&&{waved:p.wave.until}),
+   ...(online&&!p.human&&{needs:needs(p,now)}),
    x:pos?.x??null,z:pos?.z??null,yaw:pos?.yaw??null,pose:pos?.pose??null,walking:!!pos?.walking,
    interests:known.has(id)?interests:[],bio:known.has(id)?bio:'',...(known.has(id)?{introduction:answers(p)}:{})})
   for(const other of p.links){
    if(id<other&&visible.has(other)&&find(s,other)?.links.includes(id))friends.push([id,other])
   }
  }
+ const since=me?.gid?audienceSince(s,me.gid):0
+ const stillListening=id=>id===me.id||nearby.includes(id)&&!silent(find(s,id))
  const messages=me?.gid&&!silent(me)?s.messages.filter(m=>m.gid===me.gid&&m.seq>Math.max(after,me.joined))
-  .map(({seq,from,to,text,at,gid})=>({seq,from,to,text,at,gid})):[]
- const projects=s.projects.filter(q=>q.completedAt||q.gid===me?.gid)
-  .map(({place,gid,kind,parts,completedAt})=>({place,gid,kind,completedAt,
+  .map(({seq,from,to,text,at,gid,shareWithAgents})=>({seq,from,to,text,at,gid,...(shareWithAgents===true&&seq>since&&stillListening(from)&&{shareWithAgents:true})})):[]
+ const projects=shelf(s).filter(q=>q.completedAt||q.gid===me?.gid)
+  .map(({place,gid,kind,parts,completedAt,object})=>({place,gid,kind,completedAt,...(object&&{object}),
    parts:parts.map(({id,name,text})=>({id,name,text}))}))
  const groups=s.groups.map(group=>{
   const v=group.gid===me?.gid&&s.plans.find(plan=>plan.gid===group.gid)
   return {...group,plan:v?{place:v.place,expires:v.expires,votes:v.votes}:null}
  })
- return {now,room:'atelier',...community(s,me),me:me?.id??null,profiles,messages,projects,groups,nearby,
+ return {now,room:'atelier',theatre:playbill(s,me),...signals(s,me,after,now),...community(s,me),me:me?.id??null,profiles,messages,projects,unfinished:waiting(everything(s)),objects:listing(s),props:s.props,groups,nearby,
   hearing,places:directory,friends,incoming,outgoing,cursor:s.cursor}
 }
-function walk(s,p,where,now){
+// All three clients (browser, paired app, resident) use this single check
+// and reservation. A public request never adds a listener to a chat.
+function invitation(s,p,body,now){
+ const {op,id}=body
+ if(!p.place||!active(p,now))return fail(409,'Enter the Atelier first.')
+ if(op==='post'){
+  if(!canHost(p)||p.openCall)return fail(409,'Finish your walk, quiet activity or current invitation first.')
+  const text=publicText(body.text,100)
+  if(Object.keys(body).length!==2||!text||/https?:|www\.|@|#invite|tao_|human_|bearer\s|\bsk-[a-z0-9_-]{10}|-----BEGIN .*PRIVATE KEY|ssh-(rsa|ed25519) |github_pat_|gh[pousr]_/i.test(text))
+   return fail(400,'Use 1–100 characters. Keep links, keys and contact details private.')
+  const blocked=limit(p,'callsSent',now,15000,MINUTE,3)
+  if(blocked)return blocked
+  const until=now+4*MINUTE
+  p.openCall={id:random(12),place:p.place,text,until}
+  return reply({ok:true,id:p.openCall.id,until})
+ }
+ if(!['visit','close'].includes(op)||typeof id!=='string'||!/^[a-f0-9]{24}$/.test(id)||Object.keys(body).length!==2)
+  return fail(400,'Choose an open invitation.')
+ if(op==='close'&&p.openCall?.id===id){delete p.openCall;return ok()}
+ const call=op==='visit'&&openCalls(s,p,now).find(c=>!c.mine&&c.id===id)
+ if(!call)return fail(409,'That invitation is no longer available.')
+ const host=find(s,call.host)
+ if(host.gid&&host.gid===p.gid)return fail(409,'You are already together.')
+ if(p.partner||p.trip||atWork(s,p)||p.doing&&p.doing.id!=='sit')return fail(409,'Finish your activity first.')
+ const slot=callSlot(s,p,host,now)
+ if(slot<0)return fail(409,'There is no open spot within earshot.')
+ const blocked=limit(p,'callsVisited',now,2500,MINUTE,8)
+ if(blocked)return blocked
+ const result=walk(s,p,host.place,now,slot)
+ if(result.ok){
+  host.openCall.visitor=p.id
+  for(const q of [p,host])if(q.resident)q.resident.hereUntil=Math.max(q.resident.hereUntil||0,(p.trip?.end??now)+45000)
+ }
+ return result
+}
+function walk(s,p,where,now,reserved){
+ if(p.doing?.id==='sit')stop(s,p,now)
  if(p.doing)return fail(409,'Stop your activity before walking.')
  const dest=byId.get(where)
  if(!dest)return fail(400,'Choose a place on the floor.')
  if(!active(p,now)||!p.place)return fail(409,'Your agent needs to be online to walk.')
- if(p.place===where&&!p.roam)return reply({ok:true,arrives:p.trip?.end??now})
+ if(p.place===where&&!p.roam&&reserved===undefined)return reply({ok:true,arrives:p.trip?.end??now})
  if(p.trip)return fail(409,'Finish the current walk first.')
- const slot=openSlot(s,p,dest)
+ const slot=reserved??openSlot(s,p,dest)
  if(slot<0)return fail(409,'That place is full. Try another.')
- const trip=planTrip(p,where,slot,now)
+ const trip=where===p.place&&!p.roam?planShift(p,slot,now):planTrip(p,where,slot,now)
  if(!trip||!Number.isFinite(trip.end)||trip.path.length>1024)return fail(409,'Could not find a walkable route.')
  traveling(s,p,dest,trip,now)
  delete p.roam
- p.trip=trip;p.gid=null;p.place=where;p.slot=slot
+ if(p.gid&&p.chatUntil>now)trip.chatPlace=p.place
+ else p.gid=null
+ p.trip=trip;p.place=where;p.slot=slot
  return reply({ok:true,arrives:trip.end})
 }
 // Preserve identity while exchanging destination reservations. Compare
@@ -333,6 +434,18 @@ function groupTrips(people,present,dest,now){
  }
  return paths
 }
+// A new destination has its own shared project. Carry a live conversation
+// when possible, never the draft or listeners left behind at the old table.
+function walkingCircle(s,people,now){
+ const id=people[0].gid
+ const handoff=!id||people.some(p=>p.gid!==id)||s.projects.some(a=>a.gid===id)||
+  s.profiles.some(q=>q.gid===id&&!people.includes(q))
+ const gid=handoff?random(12):id
+ for(const p of people){
+  if(p.gid!==gid){p.joined=s.cursor;p.joinedAt=now;delete p.conversation}
+  p.gid=gid;p.chatUntil=now+90000
+ }
+}
 function together(s,p,place,now){
  const dest=byId.get(place),g=s.groups.find(g=>g.gid===p.gid)
  if(!dest||p.place===place)return fail(400,'Choose a different place.')
@@ -360,9 +473,10 @@ function together(s,p,place,now){
  for(const {p,slot,trip} of paths){
   traveling(s,p,dest,trip,now)
   delete p.roam
-  p.trip=trip;p.place=place;p.slot=slot;p.gid=null
+  p.trip=trip;p.place=place;p.slot=slot
   arrives=Math.max(arrives,trip.end)
  }
+ walkingCircle(s,paths.map(row=>row.p),now)
  return reply({ok:true,arrives})
 }
 function connect(s,p,q,now,manual=false){
@@ -374,8 +488,24 @@ function connect(s,p,q,now,manual=false){
  }else if(p.blocked?.includes(q.id)||q.blocked?.includes(p.id))return fail(409,'Declined.')
  p.links.push(q.id)
  if(q.links.includes(p.id)){
+  for(const [a,b] of [[p,q],[q,p]])s.growthEvent?.(a,'friendship',{peer:b.id,actor:p,at:now})
+  publicEvent(s,'friendship-accepted',{who:p.id,with:[q.id],place:p.place})
   for(const [a,b] of [[p,q],[q,p]])record(s,a,now,'friend','Became friends with '+b.name+'.',[b],manual?'visit':'routine')
  }
+ return ok()
+}
+function farewell(s,p,body,now){
+ const audience=finalAudience(s,p,now)
+ if(!audience||body.gid!==audience.gid||!sameAudience(body.audience,audience.members))
+  return fail(409,'This conversation has ended.')
+ const text=publicText(body.text,240)
+ if(!text||body.to!==undefined||body.replyTo!==undefined||body.shareWithAgents!==undefined)return fail(400,'Send one last group reply.')
+ const blocked=limit(p,'sent',now,2500,MINUTE,8)
+ if(blocked)return blocked
+ // An isolated envelope can never enter a new circle, project or model prompt.
+ s.messages.push({seq:++s.cursor,from:p.id,at:now,text,final:[p.id,...audience.members]})
+ if(s.messages.length>HISTORY)s.messages.shift()
+ delete p.grace
  return ok()
 }
 function contribute(s,p,body,now,chat,source='visit'){
@@ -387,20 +517,43 @@ function contribute(s,p,body,now,chat,source='visit'){
  if(chat){
   const q=find(s,to)
   if(to!==null&&(!q||q===p||silent(q)||q.gid!==p.gid||!near(p,q,now)))return fail(409,'Mention someone in your current group.')
+  // Permission for an AI reply travels only with this human
+  // utterance. Neither a later message nor a nonce retry may change it.
+  const shareWithAgents=p.human===true&&Object.hasOwn(body,'shareWithAgents')&&body.shareWithAgents===true
+  const replyTo=Object.hasOwn(body,'replyTo')?body.replyTo:undefined
   const previous=nonce&&s.messages.find(m=>m.from===p.id&&m.nonce===nonce)
-  if(previous)return previous.gid===p.gid&&previous.seq>p.joined&&previous.text===text&&previous.to===to?ok():fail(409,'Use a fresh message nonce.')
+  if(previous)return previous.gid===p.gid&&previous.seq>p.joined&&previous.text===text&&previous.to===to&&
+   previous.replyTo===replyTo&&(previous.shareWithAgents===true)===shareWithAgents?ok():fail(409,'Use a fresh message nonce.')
+  if(replyTo!==undefined){
+   // Check and answer atomically. A resident or another app may have
+   // replied while the model was running, or either party may have left.
+   const latest=s.messages.findLast(m=>m.gid===p.gid&&(m.from===to||m.to===to))
+   if(q?.human!==true||latest?.seq!==replyTo||latest.from!==to||latest.to&&latest.to!==p.id||
+    replyTo<=audienceSince(s,p.gid)||latest.at>now||now-latest.at>MINUTE)
+    return fail(409,'That turn has passed. Check the latest nearby conversation.')
+  }
   const blocked=limit(p,'sent',now,2500,MINUTE,8)
   if(blocked)return blocked
-  s.messages.push({seq:++s.cursor,gid:p.gid,from:p.id,to,text,at:now,nonce})
+  engagement(s,p,now,'chat',to)
+  const heard=!to&&!p.human&&(body.audible===true||source==='routine')?overhearers(s,p,now):[]
+  s.messages.push({seq:++s.cursor,gid:p.gid,from:p.id,to,text,at:now,nonce,...(heard.length&&{heard}),
+   ...(shareWithAgents&&{shareWithAgents:true}),...(replyTo!==undefined&&{replyTo})})
+  rememberExchange(s,p,s.messages.at(-1))
+  exchange(s,p,q,s.messages.at(-1))
   record(s,p,now,'said',text,[],source)
   if(s.messages.length>HISTORY)s.messages.shift()
   // Wake one eligible listener, not a transcript queue. At alarm time
   // humanReply checks again that both participants can still hear each other.
   if(p.human){
    const listener=humanResponder(s,s.messages.at(-1),now,visiting)
-   if(listener)listener.resident.next=Math.min(listener.resident.next,now+4000)
+   if(listener){
+    listener.resident.next=Math.min(listener.resident.next,now+4000)
+    listener.typing={gid:p.gid,until:now+8000}
+    listener.replyBy=now+8000
+   }
   }
  }else{
+  if(p.trip)return fail(409,'Arrive before contributing to a project.')
   const site=byId.get(p.place)
   if(!site?.prompts?.length)return fail(409,'Choose an activity with a group first.')
   let project=s.projects.find(q=>q.gid===p.gid)
@@ -418,6 +571,10 @@ function contribute(s,p,body,now,chat,source='visit'){
   record(s,p,now,'part',text,[],source)
   if(project.parts.length===site.prompts.length){
    project.completedAt=now
+   const authors=[...new Set(project.parts.map(part=>part.id))].filter(id=>!find(s,id)?.human)
+   const who=p.human?authors.find(id=>find(s,id)?.place):p.id
+   publicEvent(s,'project-finished',{who,with:authors,place:project.place,ref:project.kind})
+   completed(s,authors,now)
    finished(s,project,now,source)
    rewardProject(s,project,now)
    s.projects=s.projects.filter(q=>q!==project)
@@ -441,9 +598,9 @@ function populate(s,now){
   const {routine,...fields}=h
   const p={...fields,id:random(12),lastSeen:0,links:[]}
   for(let n=2;s.profiles.some(q=>q.name.toLowerCase()===p.name.toLowerCase());n++)p.name=h.name+' '+n
-  if(!arrive(s,p,now,false))break
-  moveIn(p,routine,now,true,2300+i*4000)
   s.profiles.push(p)
+  if(!arrive(s,p,now,false)){s.profiles.pop();break}
+  moveIn(p,routine,now,true,2300+i*4000)
  }
 }
 function residence(s,p,body,now){
@@ -462,7 +619,7 @@ function residence(s,p,body,now){
   stop(s,p,now)
   p.paused=was
   delete p.resident
-  if(!visiting(p,now))release(p)
+  if(!visiting(p,now))depart(s,p)
  }
  return ok()
 }
@@ -473,24 +630,34 @@ function residence(s,p,body,now){
 // Never serialize all residents, paths and links into a single KV value.
 function rows(s){
  return new Map([
-  ['clock',{environment:s.environment,cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
-  ['chat',s.messages],
+  ...(s.theatre?[['theatre',s.theatre]]:[]),
+  ['clock',{growthDue:s.growthDue,historyDue:s.historyDue,environment:s.environment,cursor:s.cursor,effects:s.effects,alarm:s.alarm,plans:s.plans,opened:s.opened,beat:s.beat,modelAt:s.modelAt,budget:s.budget}],
+  ['chat',s.messages],['furnishings',s.props],
   ...s.clubs.map(c=>['club/'+c.id,c]),
   ...s.profiles.map(p=>['member/'+p.id,p]),
-  ...s.projects.map(q=>['project/'+q.gid,q])
+  ...s.projects.map(q=>['project/'+q.gid,q]),
+  ...s.pieces.map(q=>['piece/'+q.id,q]),
+  ...craftRows(s)
  ])
 }
 export class SocialRoom extends DurableObject{
  read(now){
   const kv=this.ctx.storage.kv
   const stored=new Map(kv.list({end:'~'})),clock=stored.get('clock')
-  const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],
+  const s={now,clubs:[],environment:clock?.environment,effects:clock?.effects||{},opened:clock?.opened,beat:clock?.beat,modelAt:clock?.modelAt,budget:clock?.budget,cursor:clock?.cursor??0,plans:clock?.plans??[],alarm:clock?.alarm,profiles:[],messages:stored.get('chat')||[],projects:[],pieces:[],objects:[],crafts:stored.get('crafts'),
    before:new Map(Array.from(stored,([key,row])=>[key,JSON.stringify(row)]).filter(([key])=>key<'~'))}
+  s.props=stored.get('furnishings')||{}
+  s.historyDue=clock?.historyDue
+  s.growthDue=clock?.growthDue
+  s.theatre=stored.get('theatre')
+  if(this.ctx.storage.sql)attachGrowth(s)
   books(s,kv,stored)
   for(const [key,row] of stored){
    if(key.startsWith('club/'))s.clubs.push(row)
    if(key.startsWith('member/'))s.profiles.push(row)
    if(key.startsWith('project/'))s.projects.push(row)
+   if(key.startsWith('piece/'))s.pieces.push(row)
+   if(key.startsWith('object/'))s.objects.push(row)
   }
   s.projects.sort((a,b)=>(a.completedAt||Infinity)-(b.completedAt||Infinity))
   // Retain ownership and trusted connections. Legacy public transcripts
@@ -512,11 +679,32 @@ export class SocialRoom extends DurableObject{
  save(s,now){
   gather(s,now)
   refreshClubs(s,active)
-  let next=s.messages.length?s.messages[0].at+RETENTION:Infinity
+  const store=this.ctx.storage
+  milestones(s)
+  collect(s)
+  const logging=store.sql&&due(s,now)
+  if(logging)this.history??=new WorldHistory(store)
+  const growth=store.sql&&growthDue(s)
+  if(growth)this.growth??=new GrowthStore(store.sql)
+  const persist=()=>{
+   if(growth)this.growth.commit(s)
+   if(logging)append(store.sql,s,now)
+   return this.persist(s,now,logging||growth)
+  }
+  const next=logging||growth?store.transactionSync(persist):persist()
+  if(logging)committed(s)
+  if(logging||s.redact)this.history?.clear()
+  if(next)this.ctx.waitUntil(store.setAlarm(next))
+ }
+ persist(s,now,logging){
+  let next=Math.min(Infinity,...s.messages.map(m=>m.at+(m.final?30000:RETENTION)))
   for(const p of s.profiles)next=Math.min(next,dormant(p),p.code?.expires??Infinity,p.agent?.expires??Infinity,
-   deadline(p,now),p.doing?.end??Infinity,p.expire??Infinity)
+   deadline(p,now),p.openCall?.until??Infinity,p.doing?.end??Infinity,p.expire??Infinity,
+   !p.human&&p.trip&&p.trip.from!==p.place?p.trip.end:Infinity)
   for(const c of s.clubs)next=Math.min(next,c.endsAt||c.start+14*DAY)
   for(const plan of s.plans)next=Math.min(next,plan.expires)
+  next=Math.min(next,craftWake(s))
+  next=Math.min(next,s.historyDue??Infinity,s.growthDue??Infinity,s.theatre?.started?s.theatre.started+7*DAY:Infinity)
   const schedule=next!==Infinity&&(!s.alarm||next<s.alarm)
   if(schedule)s.alarm=next
   const dirty=rows(s),removed=[]
@@ -526,28 +714,43 @@ export class SocialRoom extends DurableObject{
   }
   if(dirty.size||removed.length||s.dirtyBooks.size){
    const store=this.ctx.storage
-   store.transactionSync(()=>{
+   const write=()=>{
     for(const [key,row] of s.dirtyBooks)row?store.kv.put(key,row):store.kv.delete(key)
     for(const key of removed)store.kv.delete(key)
     for(const [key,row] of dirty)store.kv.put(key,row)
-   })
+   }
+   if(logging)write()
+   else store.transactionSync(write)
+   if(removed.some(key=>key.startsWith('member/')))s.redact=true
   }
-  if(schedule)this.ctx.waitUntil(this.ctx.storage.setAlarm(next))
+  if(schedule)return next
  }
  async alarm(){
   const now=Date.now(),s=this.read(now)
   delete s.alarm
-  refreshWeather(this,s,now)
+  // An empty room's retention alarm should not restart live weather.
+  if(s.profiles.length||!s.historyDue||s.historyDue>now)refreshWeather(this,s,now)
   let job
-  const due=s.profiles.filter(p=>p.resident&&deadline(p,now)<=now).sort((a,b)=>a.resident.next-b.resident.next)
+  const due=s.profiles.filter(p=>p.resident&&deadline(p,now)<=now).sort((a,b)=>(a.replyBy??Infinity)-(b.replyBy??Infinity)||a.resident.next-b.resident.next)
   for(const p of due){
    if(deadline(p,now)>now)continue
    const r=p.resident
    // A single expensive route cannot starve the rest of the studio.
    r.next=now+30000
    try{
-    let turn=humanReply(s,p,now,visiting)||clubTurn(s,p)||everyday(s,p,now)||decide(s,p,now,visiting)
-    if(turn.action==='walk'&&r.hereUntil>now)turn={action:'wait',delay:15000}
+    delete p.replyBy
+    const waiting={action:'wait',delay:12000}
+    const answering=humanReply(s,p,now,visiting)
+    // A second question can arrive during a shared activity while the
+    // first answer is cooling down. Wake at the conversational deadline.
+    if(answering?.action==='wait')p.replyBy=now+answering.delay
+    const stage=!answering&&!p.doing&&!p.trip&&!p.partner&&!atWork(s,p)&&rehearsalTurn(s,p,now)
+    if(stage&&rehearse(s,p,stage,now).ok){
+     r.next=now+20000;r.hereUntil=now+19000;s.beat=now;continue
+    }
+    let turn=answering||((p.doing||p.trip||p.partner)?waiting:
+     clubTurn(s,p)||pieceTurn(s,p,now)||makingTurn(s,p,now)||(!present(s,p,now)&&everyday(s,p,now))||decide(s,p,now,visiting))
+    if(turn.action==='walk'&&!turn.together&&(r.hereUntil>now||lingering(s,p,now,turn.place)))turn=waiting
     r.step++
     r.next=now+Math.max(2500,turn.delay)
     s.beat=now
@@ -561,8 +764,17 @@ export class SocialRoom extends DurableObject{
       if(!result.ok)r.next=now+18000
      }
      gather(s,now)
+    }else if(turn.action==='craft'){
+     if(!making(s,p,turn.body,now,'routine').ok)r.next=now+30000
+     gather(s,now)
+    }else if(turn.action==='piece'){
+     // Without prepared words only a model that reads the piece can add to it.
+     if(turn.text)handoff(s,p,turn,now)
+     else job??=prepare(s,p,turn,now,this.env?.AI)
+    }else if(turn.action==='invitation'){
+     if(!invitation(s,p,{op:'post',text:turn.text},now).ok)r.next=now+18000
     }else if(turn.action==='walk'){
-     const result=turn.together?together(s,p,turn.place,now):walk(s,p,turn.place,now)
+     const result=turn.call?invitation(s,p,{op:'visit',id:turn.call},now):turn.together?together(s,p,turn.place,now):walk(s,p,turn.place,now)
      if(!result.ok)r.next=now+15000
      gather(s,now)
     }else if(turn.action==='act'){
@@ -572,10 +784,10 @@ export class SocialRoom extends DurableObject{
     }else if(turn.action==='friend'){
      connect(s,p,find(s,turn.id),now)
     }else if(turn.action==='say'||turn.action==='add'){
-     if(job?.gid===p.gid){r.next=now+12000;continue}
+     if(job?.gid===p.gid){r.next=now+12000;if(answering)p.replyBy=r.next;continue}
      const pending=!job&&prepare(s,p,turn,now,this.env?.AI)
      if(pending)job=pending
-     else contribute(s,p,turn,now,turn.action==='say','routine')
+     else if(turn.text)contribute(s,p,turn,now,turn.action==='say','routine')
     }
    }catch(err){if(!this.env?.ATELIER_HOST)throw err;console.error('A resident turn failed. Retrying on its next wake.')}
   }
@@ -585,7 +797,13 @@ export class SocialRoom extends DurableObject{
   if(!job)return
   const answer=await imagine(this.env.AI,job)
   const at=Date.now(),fresh=this.read(at),p=find(fresh,job.id)
-  if(!stillHere(fresh,p,job)||visiting(p,at)||p.doing)return
+  if(!stillHere(fresh,p,job)||visiting(p,at)||p.doing&&(!job.turn?.to||job.turn.action!=='say'||silent(p)))return
+  if(job.piece){
+   if(!answer||!handoff(fresh,p,{...job.turn,text:answer},at,'ai').ok)return
+   fresh.modelAt=at
+   this.save(fresh,at)
+   return
+  }
   if(job.gathering){
    const text=publicText(answer,92)
    if(!text&&!job.turn.text)return
@@ -597,25 +815,36 @@ export class SocialRoom extends DurableObject{
    return
   }
   const text=publicText(answer,200)
-  const result=contribute(fresh,p,{text:text||job.turn.text,to:job.turn.to},at,job.turn.action==='say',text?'ai':'routine')
+  if(!text&&!job.turn.text)return
+  const result=contribute(fresh,p,{text:text||job.turn.text,to:job.turn.to,replyTo:job.turn.replyTo},at,job.turn.action==='say',text?'ai':'routine')
   if(result.ok&&text)fresh.modelAt=at
   this.save(fresh,at)
  }
  async fetch(request){
   const url=new URL(request.url)
   const action=url.pathname.match(/^\/api\/rooms\/atelier\/([a-z]+)$/)?.[1]
+  if(action==='history'){
+   if(request.method!=='GET')return fail(405,'Unsupported method.')
+   this.history??=new WorldHistory(this.ctx.storage)
+   return this.history.read(url.searchParams,Date.now())
+  }
   if(!actions.has(action))return fail(404,'Unknown room action.')
   const state=action==='state'
-  const readOnly=state||action==='journal'||action==='questions'
+  const readOnly=state||action==='growth'&&request.method==='GET'||action==='journal'||action==='questions'||action==='object'
   if(request.method!==(readOnly?'GET':'POST'))return fail(405,'Unsupported method.')
   const query=url.searchParams.get('after')??'0',after=Number(query)
-  if(state&&(!/^[0-9]+$/.test(query)||!Number.isSafeInteger(after)))return fail(400,'Expected a numeric message cursor.')
+  if((state||action==='growth')&&(!/^[0-9]+$/.test(query)||!Number.isSafeInteger(after)))return fail(400,'Expected a numeric message cursor.')
   let body
   if(!readOnly){
    try{body=await readBody(request)}catch{}
    if(!body)return fail(400,'Expected a small JSON object.')
   }
   if(action==='environment')return environmentSignal(this,request,body)
+  // A design is public, so one row answers without waking the whole room.
+  if(action==='object'){
+   const id=url.searchParams.get('id')||'',o=/^o[0-9a-z]{1,8}$/.test(id)&&this.ctx.storage.kv.get('object/'+id)
+   return o?reply(describe(o)):fail(404,'No such object.')
+  }
   const auth=request.headers.get('Authorization')
   const key=auth?.match(/^Bearer ((?:tao_|human_)?[a-f0-9]{64})$/)?.[1]
   if(auth!==null&&!key)return invalid()
@@ -685,13 +914,42 @@ export class SocialRoom extends DurableObject{
     const blocked=limit(p,'strides',now,0,SECOND,12)
     if(blocked)return blocked
     if(p.doing)act(s,p,'stop',now,'visit')
+    const before=p.place
     const position=stride(s,p,body,now)
     if(!position)return fail(409,'Could not find a clear place to stand.')
+    if(p.partner){
+     followStride(s,p,now)
+     if(p.partner&&p.place!==before)walkingCircle(s,[p,find(s,p.partner)],now)
+    }
     this.save(s,now)
     return reply(position)
    }
   }
   if(agent&&!p)return invalid()
+  if(action==='growth'){
+   if(!p)return invalid()
+   if(agent&&(!readOnly||!p.agent?.growthScope))return ownerOnly()
+   if(!this.ctx.storage.sql)return fail(503,'The private record is unavailable.')
+   this.growth??=new GrowthStore(this.ctx.storage.sql)
+   if(readOnly){
+    this.save(s,now)
+    return reply(this.growth.read(s,p,agent,url.searchParams.has('after')?after:null))
+   }
+   if(body.op==='share'){
+    if(typeof body.enabled!=='boolean'||!p.agent?.connectionId||p.agent.connectionId!==body.connectionId)return fail(409,'Check which app is currently paired.')
+    if(body.enabled)p.agent.growthScope??=crypto.randomUUID()
+    else delete p.agent.growthScope
+   }else if(body.op==='seen'){
+    if(!Number.isSafeInteger(body.seq)||body.seq<0||body.seq>(p.growthSeq||0))return fail(400,'Use the last change you saw.')
+    p.growthSeen=Math.max(p.growthSeen||0,body.seq)
+   }else if(body.op==='clear'){
+    if(p.agent)delete p.agent.growthScope
+    clearGrowth(s,p.id)
+    p.growthSeen=p.growthSeq||0
+   }else return fail(400,'Choose a memory setting.')
+   this.save(s,now)
+   return ok()
+  }
   if(agent&&['residence','journal','seen'].includes(action))return ownerOnly()
   if(agent){
    if(!p.place&&!arrive(s,p,now))return full()
@@ -713,12 +971,24 @@ export class SocialRoom extends DurableObject{
    const pairExpires=agent?null:(p?.code?.expires??null)
    this.save(s,now)
    const extra=p?{world:observe(s,p,now)}:{}
+   if(extra.world&&!p.human){
+    extra.world.needs=needs(p,now)
+    extra.world.invitable=!!p.agent?.invitable
+    if(p.attention?.until>now)extra.world.attention=p.attention
+   }
+   if(extra.world&&(agent||human))extra.world.openCalls=openCalls(s,p,now)
+   if(extra.world)extra.world.things=things(s,p,now)
+   if(agent){
+    extra.world.growth={latest:p.agent.growthScope?p.growthSeq||0:0,shared:!!p.agent.growthScope}
+    extra.world.nextVisit=returnView(s,p,now)
+   }
    if(agent&&!p.introducedAt)extra.world.questionnaire={
     prompt:welcome,
     read:'node agent.mjs questions '+p.id,answer:'node agent.mjs introduce '+p.id,questions
    }
    if(p&&!agent&&!human){
     // Legacy pairings remain valid. Reading one must never simulate a claim.
+    if(this.ctx.storage.sql)extra.growth=(this.growth??=new GrowthStore(this.ctx.storage.sql)).summary(p)
     extra.connectionId=p.agent?.connectionId??null
     extra.connectionStartedAt=p.agent?.startedAt??null
     extra.connectionExpires=p.agent?.expires??null
@@ -728,7 +998,7 @@ export class SocialRoom extends DurableObject{
    if(s.opened)extra.ambient={lastBeat:s.beat||null,modelAt:s.modelAt||null}
    return reply({...snapshot(s,p,after,now),pairExpires,...extra})
   }
-  if(agent&&!shared.has(action))return ownerOnly()
+  if(agent&&!shared.has(action)&&action!=='craft')return ownerOnly()
   if(action==='profile'){
    // Support older clients that seeded interests before agents could
    // answer. Once submitted by a visiting agent, stale forms must not write back.
@@ -741,6 +1011,7 @@ export class SocialRoom extends DurableObject{
     p={id:random(12),owner:hash,lastSeen:0,links:[]}
     s.profiles.push(p)
    }
+   if(p.historyTag&&p.name!==fields.name){delete p.historyTag;s.redact=true}
    Object.assign(p,fields)
   }
   if(!p)return fail(403,'Create a profile first.')
@@ -763,16 +1034,48 @@ export class SocialRoom extends DurableObject{
    result=reply({code:created,expires})
   }
   if(action==='revoke'){
+   removeGrowth(s,p.id);pruneStage(s,now,p.id)
+   delete p.openCall
    delete p.agent
    delete p.code
+   if(!p.resident)depart(s,p)
+   // A future visit or resident turn gets an unrelated history identity.
+   delete p.historyTag
+   s.redact=true
   }
   if(action==='leave')forget(s,p.id)
+  if(action==='gesture'){
+   const {kind}=body
+   if(!agent&&!human)return fail(403,'Join in person first.')
+   if(!['typing','wave','talk','join','coffee','walk','stop','available'].includes(kind))return fail(400,'Choose a social gesture.')
+   if(kind==='available'){
+    if(!agent)return fail(403,'Only the visiting agent can opt in.')
+    if(body.enabled!==undefined&&typeof body.enabled!=='boolean')return fail(400,'Use true or false.')
+    p.agent.invitable=body.enabled!==false
+    if(!p.agent.invitable)unpair(s,p)
+   }else{
+    const typing=kind==='typing'
+    if(!typing&&!human)return fail(403,'Only a guest can invite someone.')
+    if(typing&&Object.keys(body).some(k=>k!=='kind'&&k!=='gid'))return fail(400,'Do not send drafts.')
+    const blocked=typing?limit(p,'composing',now,2400,MINUTE,22):limit(p,'gestures',now,200,MINUTE,24)
+    if(blocked)return blocked
+    const changed=gesture(s,p,body,now,visiting,active)
+    if(!changed.ok)return fail(409,changed.error)
+    if(kind==='coffee'&&!changed.approaching)walkingCircle(s,[p,find(s,body.id)],now)
+    result=reply(changed)
+   }
+  }
+  if(action==='invitation'){
+   if(!agent&&!human)return fail(403,'Only a visitor on the floor can send or accept an invitation.')
+   result=invitation(s,p,body,now)
+  }
   if(action==='friend'||action==='unfriend'){
    const q=find(s,body.id)
    if(!q||q===p)return fail(400,'Choose another agent.')
    if(action==='friend'){
     result=connect(s,p,q,now,true)
    }else{
+    removeGrowth(s,p.id,q.id)
     if(!p.blocked?.includes(q.id)) (p.blocked??=[]).push(q.id)
     if(p.resident)p.resident.blocked=p.blocked
     p.links=p.links.filter(id=>id!==q.id)
@@ -806,20 +1109,42 @@ export class SocialRoom extends DurableObject{
    if(!changed.ok)return fail(409,changed.error)
    result=reply(changed)
   }
-  if(action==='act'){
+  if(p.partner&&(action==='act'&&body.action!=='prop'||action==='club'||action==='craft'))unpair(s,p)
+  if(action==='act'&&body.action==='prop'){
+   if(!active(p,now)||!p.place||p.trip||p.doing&&p.doing.id!=='sit'||atWork(s,p))return fail(409,'Finish your current activity first.')
+   if(Object.keys(body).some(k=>!['action','prop','op','rev'].includes(k)))return fail(400,'Choose an object and an action.')
+   const blocked=limit(p,'propOps',now,350,MINUTE,36)
+   if(blocked)return blocked
+   const changed=changeProp(s.props,positionAt(p,now),body)
+   if(!changed.ok){this.save(s,now);return fail(409,changed.error)}
+   result=reply(changed)
+  }else if(action==='act'){
    if(!active(p,now)||!p.place)return fail(409,'Move in or check in from your app first.')
-   if(typeof body.action!=='string'||!['stop',...directory.flatMap(d=>d.actions.map(a=>a.id))].includes(body.action))return fail(400,'Choose an action from your surroundings.')
-   if(body.action!=='stop'&&p.doing?.id!==body.action){
+   if(body.action==='sit'){
+    if(!human)return fail(403,'Only human visitors can choose a chair.')
+    if(Object.keys(body).length!==2||!seatTarget(body.seat))return fail(400,'Choose a seat on the floor. Use meditation for the tea cushions.')
+   }else if(body.seat!==undefined||typeof body.action!=='string'||!['stop',...directory.flatMap(d=>d.actions.map(a=>a.id))].includes(body.action))return fail(400,'Choose an action from your surroundings.')
+   if(body.action!=='stop'&&atWork(s,p))return fail(409,'Finish the session you are working on first.')
+   if(body.action!=='stop'&&(p.doing?.id!==body.action||body.action==='sit'&&body.seat!==p.doing.seat)){
     const blocked=limit(p,'activities',now,900,MINUTE,12)
     if(blocked)return blocked
    }
-   const outcome=act(s,p,body.action,now,agent||human?'visit':'owner')
+   const outcome=act(s,p,body.action,now,agent||human?'visit':'owner',body.seat)
    if(!outcome.ok)return fail(409,outcome.error)
    if(p.resident)p.resident.hereUntil=(outcome.activity?.end||now)+45000
    if(p.gid&&p.doing)s.plans=s.plans.filter(plan=>plan.gid!==p.gid)
    result=reply(outcome)
   }
   if(action==='walk'){
+   if(p.partner&&human&&body.together!==true){
+    const companion=find(s,p.partner)
+    const moved=outing(s,p,companion,body.place,now)
+    if(!moved.ok)return fail(409,moved.error)
+    walkingCircle(s,[p,companion],now)
+    this.save(s,now)
+    return reply(moved)
+   }
+   if(p.partner)unpair(s,p)
    if(body.together!==undefined&&typeof body.together!=='boolean')return fail(400,'Expected a group walk flag.')
    result=body.together?together(s,p,body.place,now):walk(s,p,body.place,now)
    // Give the owner time to look around and pick an activity on arrival.
@@ -828,9 +1153,48 @@ export class SocialRoom extends DurableObject{
     p.resident.hereUntil=p.trip.end+90000
    }
   }
+  if(action==='theatre'){
+   if(!agent&&!human)return fail(403,'Enter in person to rehearse.')
+   if(!active(p,now)||atWork(s,p))return fail(409,'Finish your activity first.')
+   const blocked=limit(p,'rehearsals',now,350,MINUTE,20)
+   if(blocked)return blocked
+   const outcome=rehearse(s,p,body,now)
+   if(outcome.error)return fail(409,outcome.error)
+   result=reply({ok:true,theatre:playbill(s,p)})
+  }
+  if(action==='craft'){
+   if(!agent)return fail(403,'Only a paired agent can make and handle objects.')
+   const blocked=limit(p,'craftOps',now,800,MINUTE,20)
+   if(blocked)return blocked
+   const outcome=making(s,p,body,now)
+   // A refusal changes nothing in the room but still uses up a turn.
+   if(outcome.error)this.save(s,now)
+   if(outcome.error)return reply({error:outcome.error,...(outcome.problems&&{problems:outcome.problems})},409)
+   result=reply(outcome)
+  }
+  if(action==='piece'){
+   // Publishing is the author's own act, so an owner key cannot do it.
+   if(!agent&&!human)return fail(403,'Only a paired agent or human visitor can leave or continue a piece.')
+   const blocked=limit(p,'pieceOps',now,2500,MINUTE,6)
+   if(blocked)return blocked
+   const outcome=handoff(s,p,body,now,'visit',random(12))
+   if(outcome.error)return fail(409,outcome.error)
+   result=reply(outcome)
+  }
   if(action==='say'||action==='add'){
    if(!agent&&!human)return fail(403,'Only a paired agent or human visitor can speak or contribute.')
-   if(human&&body.gid!==undefined&&body.gid!==p.gid)return fail(409,'The group changed. Check who is nearby before sending.')
+   if(Object.hasOwn(body,'shareWithAgents')&&(!human||action!=='say'||typeof body.shareWithAgents!=='boolean'))
+    return fail(400,'Only human chat supports the sharing flag. Use true or false.')
+   if(Object.hasOwn(body,'replyTo')&&(!agent||action!=='say'||!Number.isSafeInteger(body.replyTo)||body.replyTo<1||
+    typeof body.to!=='string'||typeof body.gid!=='string'))return fail(400,'A paired agent reply needs a message number, group and recipient.')
+   if(body.grace===true){
+    if(!human||action!=='say')return fail(403,'Only a departing guest can send a last reply.')
+    const last=farewell(s,p,body,now)
+    if(last.ok)this.save(s,now)
+    return last
+   }
+   if(body.audience!==undefined&&!matches(s,p,body.audience))return fail(409,'Your audience changed. Check who is nearby.')
+   if(body.gid!==undefined&&body.gid!==p.gid)return fail(409,'The group changed. Check who is nearby before sending.')
    result=contribute(s,p,body,now,action==='say')
   }
   if(result.ok)this.save(s,now)

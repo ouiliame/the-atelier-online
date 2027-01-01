@@ -49,7 +49,8 @@ async function visit(browser,phone){
   await loc('#humanName').fill('Jules')
   await click('#humanForm button.action')
   await loc('#humanExit').waitFor()
-  await loc('#viewpoint[aria-pressed=true]').waitFor()
+  await loc('#viewpoint[aria-pressed=false]').waitFor()
+  assert.equal(await loc('#viewpoint').getAttribute('aria-label'),'First person')
   await delay(Math.max(0,arrives-Date.now()+100))
   const {profiles}=await api()
   const start=profiles.find(p=>p.human),peer=profiles.find(p=>p.id===agent.id)
@@ -102,6 +103,21 @@ async function visit(browser,phone){
     await touch('touchStart',stick.y)
     await touch('touchMove',stick.y-stick.r)
    },()=>touch('touchEnd'))
+   stage='mobile orbit and view switch'
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:75,y:325}]})
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:246,y:337}]})
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+   const heading=(await position()).roam.yaw
+   const turned=await move('touch drag after orbit',async()=>{
+    await touch('touchStart',stick.y)
+    await touch('touchMove',stick.y-stick.r)
+   },()=>touch('touchEnd'))
+   assert(Math.cos(turned.roam.yaw-heading)<.95,'Thumb swipe did not steer the ghost')
+   await loc('#viewpoint').tap()
+   await loc('#viewpoint[aria-pressed=true]').waitFor()
+   assert.equal(await loc('#viewpoint').getAttribute('aria-label'),'Third person')
+   await loc('#viewpoint').tap()
+   await loc('#viewpoint[aria-pressed=false]').waitFor()
    await cdp.detach()
   }else{
    stage='desktop dialog'
@@ -121,21 +137,25 @@ async function visit(browser,phone){
    await page.mouse.up()
    const turned=await key('w')
    assert(Math.cos(turned.roam.yaw-first.roam.yaw)<.98,'Forward ignored drag heading')
-   stage='desktop third person, panel and automatic route interruption'
+   assert(Math.cos(turned.roam.yaw-first.roam.yaw)>.95,'Over-sensitive camera drag')
+   stage='desktop switch, panel and automatic route interruption'
+   await page.keyboard.press('v')
+   await loc('#viewpoint[aria-pressed=true]').waitFor()
+   assert.equal(await loc('#viewpoint').getAttribute('aria-label'),'Third person')
+   assert(!await loc('#panel').isVisible(),'A ghost should land in the open room')
+   await click('#togglePanel')
+   assert(await loc('#panel').isVisible())
    await click('#viewpoint')
    await loc('#viewpoint[aria-pressed=false]').waitFor()
-   await click('#togglePanel')
-   assert(!await loc('#panel').isVisible())
-   await click('#togglePanel')
-   await click('#viewpoint')
    await click('#change')
    await loc('#plan').getByRole('button',{name:'Walk to Tea lounge',exact:true}).first().click()
-   await loc('#pace').waitFor()
+   await loc('#journey').waitFor()
    const mid=await position()
    assert(mid.walking&&mid.trip&&mid.place==='tea')
    const resumed=await key('s')
    assert(!resumed.walking&&!resumed.trip&&distance(resumed,mid)<4,'Did not take over on the path')
    stage='desktop message draft'
+   await click('#togglePanel')
    await page.getByRole('button',{name:'Walk to Long table',exact:true}).click()
    await loc('#speech').click()
    const atTable=strides

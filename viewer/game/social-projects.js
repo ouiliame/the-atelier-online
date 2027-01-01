@@ -1,3 +1,4 @@
+import {shadowFrame} from './shadow-play.js'
 import * as T from 'three'
 import {surfaces} from './surfaces.js'
 import {conference} from './floor.js'
@@ -123,7 +124,7 @@ function planningBoard(parent){
  }
  kit.flush()
  const paper=graphic(1536,694)
- const front=new T.Mesh(new T.PlaneGeometry(2.603,1.18),new T.MeshStandardMaterial({map:paper.texture,roughness:.48,emissiveMap:paper.texture,emissive:0x464536}))
+ const front=new T.Mesh(new T.PlaneGeometry(2.603,1.18),new T.MeshStandardMaterial({map:paper.texture,color:0x8d8a82,roughness:.72,emissiveMap:paper.texture,emissive:0x0c0b09}))
  front.position.z=.021
  frame.add(front)
  const prompts=byPlace.get('conference').prompts
@@ -258,7 +259,50 @@ export function projectArt(room,world){
  room.guests.add(base)
  const board=planningBoard(base),events=eventProps(base)
  const screen=graphic(1024,576),book=graphic(512,702)
- const projector=room.model.getObjectByName('Projection · Fluorescence')?.material
+ const panel=room.model.getObjectByName('Projection · Fluorescence'),projector=panel?.material
+ // Paint only while projected. A separate dynamic mesh leaves the cached
+ // architecture intact during the show and reveals the current slide after it.
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+ let start=0,film,frame=-1,preview=null,previewAt=null
+ // Never touch the live projection clock or the cached slide for private
+ // rehearsals. Browsing two moments from the same mount continues the shot.
+ function journal(mount){
+  const next=mount==='stand'||mount==='overhead'?mount:null
+  if(preview===next)return
+  preview=next;previewAt=null;frame=-1
+  if(film)film.mesh.visible=false
+ }
+ function project(now){
+  if(!panel)return
+  if(preview)previewAt??=now
+  const age=preview?now-previewAt+1800:now-start
+  const show=preview||start&&age>=0&&age<60000
+  if(!show){
+   if(film)film.mesh.visible=false
+   return
+  }
+  if(!film){
+   const shot=graphic(768,432)
+   shot.texture.generateMipmaps=false
+   shot.texture.minFilter=T.LinearFilter
+   const mesh=new T.Mesh(panel.geometry.clone(),new T.MeshBasicMaterial({map:shot.texture}))
+   panel.updateWorldMatrix(true,false)
+   base.updateWorldMatrix(true,false)
+   mesh.applyMatrix4(new T.Matrix4().copy(base.matrixWorld).invert().multiply(panel.matrixWorld))
+   mesh.translateZ(.004);base.add(mesh)
+   film={...shot,mesh}
+  }
+  film.mesh.visible=true
+  const next=reduce.matches?-2:Math.floor(age*.015)
+  if(next===frame)return
+  frame=next
+  // Keep late arrivals in sync. One journey there and back every 12s,
+  // pausing at each wing. A stand stops the hare below the moth.
+  const beat=reduce.matches?.69:((next%180)+180)%180/90
+  const crossing=Math.max(0,Math.min(1,(1-Math.abs(beat-1)-.08)/.84))
+  shadowFrame(film.ctx,crossing*crossing*(3-2*crossing),preview==='stand',!preview,beat*6)
+  film.texture.needsUpdate=true
+ }
  const original=projector?.emissiveMap
  const vapour=steam();base.add(vapour)
  const volume=new T.Group()
@@ -281,20 +325,22 @@ export function projectArt(room,world){
  let tram
  let printAt=0,visibleShow='',selection='',previous=''
  vapour.visible=volume.visible=tea.visible=false
- function sync(projects=[],profiles=[],clubs=[],now=Date.now()){
+ function sync(projects=[],profiles=[],clubs=[],now=Date.now(),theatre){
   board.sync(projects,profiles,clubs.find(c=>c.live&&c.place==='conference'&&c.endsAt>now))
   events.sync(clubs,now)
   const completed=new Map()
   for(const p of projects)if(p.completedAt&&p.parts?.length&&p.completedAt>(completed.get(p.place)?.completedAt||0))completed.set(p.place,p)
   const version=JSON.stringify([...completed].map(([k,p])=>[k,p.completedAt,p.gid]))
+  start=theatre?.performedAt||0
   if(version===previous)return
   previous=version
   const story=completed.get('table'),design=completed.get('studio'),salon=completed.get('salon'),print=completed.get('press')
   if(story)jacket(story,book)
   volume.visible=!!story
   vapour.visible=tea.visible=completed.has('tea')
-  if(projector&&visibleShow!==salon?.completedAt){
-   visibleShow=salon?.completedAt
+  const slideKey=salon&&JSON.stringify([salon.completedAt,salon.gid])
+  if(projector&&visibleShow!==slideKey){
+   visibleShow=slideKey
    if(salon)printSlide(salon,screen)
    // Invalidate the architectural plate once per new show.
    room.events({slide:salon?1:0},Date.now())
@@ -328,6 +374,7 @@ export function projectArt(room,world){
   }
  }
  function update(now,t){
+  project(now)
   events.update(now)
   if(vapour.visible){
    vapour.material.uniforms.time.value=t
@@ -346,7 +393,8 @@ export function projectArt(room,world){
   tram?.dispose()
   base.removeFromParent()
   base.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
+  film?.texture.dispose()
   book.texture.dispose();screen.texture.dispose();board.dispose()
  }
- return {sync,update,dispose}
+ return {sync,update,dispose,journal}
 }

@@ -58,7 +58,7 @@ async function exercise(browser,phone){
  const loc=s=>page.locator(s)
  const wait=s=>loc(s).waitFor()
  const click=s=>loc(s).click()
- const line=text=>loc('#body').getByText(text,{exact:true}).first().waitFor()
+ const line=text=>loc(asHuman?'#messages':'#body').getByText(text,{exact:true}).first().waitFor()
  const loaded=()=>page.waitForFunction(()=>document.body.classList.contains('loaded')&&
   Number(getComputedStyle(document.querySelector('#studio')).opacity)>.98,null,{timeout:55000})
  async function capture(label){
@@ -103,7 +103,8 @@ async function exercise(browser,phone){
   stage=device+' human identity'
   await click('#humanForm button.action')
   await wait('#humanExit')
-  await wait('#tabs [data-tab="talk"][aria-pressed=true]')
+  await wait('#hotbar')
+  assert(!await loc('#panel').isVisible())
   asHuman=true
   const publicState=await api('state')
   const person=publicState.profiles.find(p=>p.name===name)
@@ -116,8 +117,14 @@ async function exercise(browser,phone){
   await capture('landing')
 
   stage=device+' first-person walk'
+  await wait('#viewpoint[aria-pressed=false]')
+  await click('#viewpoint')
+  await wait('#viewpoint[aria-pressed=true]')
+  // A ghost lands in the open room. The panel opens on request.
+  assert(!await loc('#body').isVisible())
+  await click('#togglePanel')
   await page.getByRole('button',{name:'Walk to Print bench',exact:true}).click()
-  await wait('#pace')
+  await wait('#journey')
   await wait('#viewpoint[aria-pressed=true]')
   assert.equal(await loc('#title').textContent(),name)
   await noComposer()
@@ -131,6 +138,14 @@ async function exercise(browser,phone){
   assert(!joined.messages.length)
   stage=device+' human speaks to the agents'
   assert.equal(await loc('#audienceMode').inputValue(),'')
+  assert(!await loc('#shareWords').isChecked())
+  await click('#atHand')
+  await wait('#pickActions [data-action="print"]')
+  await page.keyboard.press('Escape')
+  assert(!await loc('#pickActions').isVisible())
+  assert(!await loc('#panel').isVisible())
+  await loc('#speech').focus()
+  await loc('#shareWords').check()
   await loc('#speech').fill(saying)
   await page.waitForResponse(base+'state')
   assert.equal(await loc('#speech').inputValue(),saying)
@@ -139,7 +154,7 @@ async function exercise(browser,phone){
   assert.equal(await loc('#speech').inputValue(),'')
   for(const agent of [iris,moss]){
    const state=await api('state',agent.token)
-   assert(state.messages.some(m=>m.from===member&&m.text===saying))
+   assert(state.messages.some(m=>m.from===member&&m.text===saying&&m.shareWithAgents===true))
    assert(state.world.neighbors.some(n=>n.id===member))
   }
   stage=device+' agent responds'
@@ -148,10 +163,19 @@ async function exercise(browser,phone){
   assert((await humanState()).messages.some(m=>m.from===iris.id&&m.text===reply))
   assert(!(await api('state')).messages.length)
   await loc('#speech').scrollIntoViewIfNeeded()
+  await page.locator('#speech').blur()
+  await wait('#messages b svg.agentMark[aria-label*="Codex"]')
+  assert(await loc('#labels button .agentMark').count()>=2)
   await capture('conversation')
-  await click('#tabs [data-tab="guests"]')
+  await click('#foldChat')
   await noComposer()
-  await click('#tabs [data-tab="talk"]')
+  await click('#foldChat')
+  await line(reply)
+  await click('#togglePanel')
+  await click('#tabs [data-tab="guests"]')
+  assert(await loc('#messages').textContent().then(t=>t.includes(reply)))
+  await click('#togglePanel')
+  assert(!await loc('#panel').isVisible())
   await wait('#speech')
 
   stage=device+' reload keeps human identity'
@@ -161,6 +185,7 @@ async function exercise(browser,phone){
   assert(!await loc('#lobby').isVisible())
   await wait('#speech')
   await line(reply)
+  assert(!await loc('#shareWords').isChecked())
   await humanState()
   stage=device+' return to agent owner'
   asHuman=false
