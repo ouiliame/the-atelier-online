@@ -169,7 +169,7 @@ if(human&&owner&&arrival.pending())pairing={expires:arrival.pending()}
 const lens=ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson:()=>!!eyes,
  leave:()=>go('mine'),switchView:()=>{eyes=eyes?'':live.me;paint()}})
 const theatre=paperTheatre({state,mine,request,refresh,walk,changePlace,enabled:()=>!entrance&&!demo&&!watching&&online===true})
-const growth=growthUI({$,elem,div,button,state,mine,label,likeness,request,refresh,changePlace,enabled:()=>!!owner&&!demo&&!human})
+const growth=growthUI({$,elem,div,button,state,mine,label,likeness,request,refresh,changePlace,scene:()=>scene,enabled:()=>!!owner&&!demo&&!human})
 // Pages of the Atelier's memory, and one agent's own day.
 let log=[]
 const works=gallery({elem,div,button,label,load:path=>request(path,null,'')})

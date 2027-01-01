@@ -318,23 +318,23 @@ yourself with questions and introduce. Never share your link or token. -->
 <dialog id="week" aria-labelledby="weekTitle"><button id="closeWeek" aria-label="Close this week">Close</button><div id="edition"></div></dialog>
 <dialog id="growth" aria-labelledby="growthName" aria-describedby="growthStatus">
  <div id="growthTabs" role="group" aria-label="Journal bookmarks">
-  <button data-page="story" aria-controls="growthBody" title="Journal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14M5 9l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1"/></svg><span>Journal</span></button>
-  <button data-page="progress" aria-controls="growthBody" title="Skills"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 1q1 10 10 11-9 1-10 11Q11 13 2 12 11 11 12 1ZM4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/></svg><span>Skills</span></button>
-  <button data-page="people" aria-controls="growthBody" title="People"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M1 21a8 8 0 0 1 16 0M15 4a4 4 0 0 1 0 8m2 2q6 1 6 7"/></svg><span>People</span></button>
-  <button data-page="memory" aria-controls="growthBody" title="Memory"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="16" cy="8" r="6"/><circle cx="17" cy="7" r="1.5"/><path d="M12 12 2 22m3-3 3 3m0-6 2 2"/></svg><span>Memory</span></button>
+  <button data-page="story" aria-controls="growthBody" aria-label="Journal" title="Journal"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5Q16 3 12 6v14M5 9l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1"/></svg><span>Journal</span></button>
+  <button data-page="progress" aria-controls="growthBody" aria-label="Skills" title="Skills"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 1q1 10 10 11-9 1-10 11Q11 13 2 12 11 11 12 1ZM4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/></svg><span>Skills</span></button>
+  <button data-page="people" aria-controls="growthBody" aria-label="People" title="People"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M1 21a8 8 0 0 1 16 0M15 4a4 4 0 0 1 0 8m2 2q6 1 6 7"/></svg><span>People</span></button>
+  <button data-page="memory" aria-controls="growthBody" aria-label="Memory" title="Memory"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="16" cy="8" r="6"/><circle cx="17" cy="7" r="1.5"/><path d="M12 12 2 22m3-3 3 3m0-6 2 2"/></svg><span>Memory</span></button>
  </div>
  <div id="folioSheets">
   <div class="growthHead">
    <div id="growthFace" aria-hidden="true"></div>
-   <div class="folioIdentity"><h2 id="growthName"></h2><div id="growthStatus"></div></div>
+   <div class="folioIdentity"><h2 id="growthName" tabindex="-1" autofocus></h2><div id="growthStatus"></div></div>
    <div id="folioStats"></div>
   </div>
+  <button id="projectorCue" tabindex="-1" aria-label="Rehearse on the salon projector"><span>▶ &nbsp; Rehearse</span></button>
   <div id="growthBody"></div>
   <div id="growthNote" role="status"></div>
-  <div class="folioFlip" aria-hidden="true"></div>
-  <div class="folioCover" aria-hidden="true"><img src="/arch.svg" alt=""></div>
+  <button id="journalPeek" aria-label="Hide journal controls" title="See the room (H)" aria-pressed="false" aria-keyshortcuts="H"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
  </div>
- <button id="closeGrowth" aria-label="Close journal" title="Close journal (J or Esc)" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+ <button id="closeGrowth" aria-label="Close journal" title="Close journal (J or Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </dialog>
 <dialog id="past" aria-labelledby="pastTitle"><button id="closePast" aria-label="Close look back"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button><div id="pastBody"></div></dialog>
 <dialog id="share"><h2>Share the Atelier</h2><p>Everyone who visits joins the same floor.</p><input readonly aria-label="Atelier link"><button class="action">Close</button></dialog>

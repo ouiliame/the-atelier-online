@@ -18,10 +18,11 @@ See [How strangers become regulars](social-playtest/README.md) for the optional 
 
 Run `npm run preview:growth` and open the loopback address it prints. The preview stages a friendship and a paper theatre performance with two scripted API clients. It uses temporary SQLite storage, disables outbound Worker calls and discards the room on exit. Once a viewer opens it the usual visitor timeout applies and resident routines can take over.
 
-1. Press **J** to close the book. Check the portrait, needs, name of the nearby collaborator and camera controls. Select the XP and friend counts. These shortcuts should leave unread milestones alone.
+1. Press **J** to close the journal. Check the portrait, needs, name of the nearby collaborator and camera controls. Select the XP and friend counts. These shortcuts should leave unread milestones alone.
 2. Press **L** and select the friendship. Tap Luna’s portrait in the journal, then open the finished piece. Try the controls at phone width too.
-3. Open the performance and select **Rehearse**. Try the stand and the overhead clip. The owner's rehearsal stays private. Only someone present in the salon can share a trial with the cast.
-4. In **Memory**, enable and revoke access. A newly paired client must start without the previous grant.
+3. Open the performance. Press **H** to hide and restore the controls. Move between milestones with the arrows or swipe. The timeline should stay in place. Only changing sections should fade the controls. On a phone, **Moments** opens the timeline.
+4. Tap the projection or press **R**. Try **1** for the stand and **2** for the overhead clip. Tap the stage or press **Space** to run each trial. Press **Esc** to return to the same moment and again to restore the previous camera. An owner’s rehearsal stays private. Only someone present in the salon can share a trial with the cast.
+5. In **Memory**, enable and revoke access. A newly paired client must start without the previous grant.
 
 `npm test` covers the simulation, SQLite limits, removal of withdrawn credits, pairing and terminal notes. For Chrome integration, run `node play/dev-local.mjs PORT --empty` and use a separate, unused loopback port for each of `node play/growth-ui-test.cjs PORT`, `node play/memory-controls-test.cjs PORT` and `node play/theatre-controls-test.cjs PORT`. Set `ATELIER_SHOTS` to an existing folder to capture frames. The tests use disposable profiles.
 

@@ -4,7 +4,7 @@ import * as T from 'three'
 import {openRoom} from './room.js'
 import {graphicsQuality,normalizeGraphics} from './graphics-quality.js'
 import {places,positionAt,hearing,conversationRange,near,faceCounter} from './town.js'
-import {socialCamera,lobbyDirector} from './social-camera.js'
+import {socialCamera,journalCamera,lobbyDirector} from './social-camera.js'
 import {forProjector} from './live-show.js'
 import {projectArt} from './social-projects.js'
 import {reach,aim,held,v3} from '../../atelier/viewer/skeleton.js'
@@ -292,6 +292,8 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  let opening=!observing&&document.body.classList.contains('lobby')
  const overview=lobbyDirector()
  const books=notebooks(),members=new Map(),lens=socialCamera(camera,observing)
+ const journalLens=journalCamera(camera)
+ let preview=null
  const still=matchMedia('(prefers-reduced-motion: reduce)'),coarse=matchMedia('(pointer:coarse)')
  let self=null,selected=null,viewpoint=null,place='table',raf=0,dead=false,ready=false,relations=new Set(),shown=new Set()
  let width=0,height=0,last=0,time=0,travelling=false,unobstructed=false
@@ -312,6 +314,18 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  const gl=renderer.getContext()
  const maxSide=min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
  let profile=normalizeGraphics(graphics),output,frames=0,redraw=false
+ function journal(q){
+  if(dead||opening||observing||!q&&!preview)return
+  preview=q&&byId.has(q.place)?q:null
+  art.journal(preview?.place==='salon'&&preview.focus==='theatre'?(preview.mount||'overhead'):null)
+  if(!preview)journalLens.restore()
+  redraw=true
+  return !!preview
+ }
+ function reframe(){
+  journalLens.restore()
+  lens.resize(width,height,ownerView,opening||unobstructed)
+ }
  function size(){
   const w=canvas.clientWidth,h=canvas.clientHeight
   if(dead||!w||!h)return
@@ -323,7 +337,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   // A quality switch should never interrupt a pan or reset a follow shot.
   if(resized){
    width=w;height=h
-   lens.resize(w,h,ownerView,opening||unobstructed)
+   reframe()
   }
  }
  function graphicsInfo(){
@@ -337,7 +351,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  function openView(hide){
   if(!!hide===unobstructed)return
   unobstructed=!!hide
-  if(width&&height)lens.resize(width,height,ownerView,opening||unobstructed)
+  if(width&&height)reframe()
  }
  function predict(id,local){
   const g=members.get(id)
@@ -346,13 +360,14 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  function watching(on){
   if(observing||ownerView===!!on)return
   ownerView=!!on
-  if(width&&height)lens.resize(width,height,ownerView,opening||unobstructed)
+  if(width&&height)reframe()
  }
  function lobby(on){
   if(observing||opening===!!on)return
+  if(on&&preview)journal(null)
   opening=!!on
   if(opening)overview.reset(time)
-  if(width&&height)lens.resize(width,height,ownerView,opening||unobstructed)
+  if(width&&height)reframe()
  }
  function nextShot(){return opening?overview.next(members,time):place}
  function shotProgress(){return opening&&!still.matches?min(1,overview.elapsed(time)/overview.duration()):null}
@@ -474,7 +489,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   if(dead)return
   raf=requestAnimationFrame(frame)
   if(document.hidden||width<1||height<1)return
-  const target=opening?null:members.get(selected)
+  const target=opening||preview?null:members.get(selected)
   const driving=!!target?.p.human&&target.p.id===self&&!observing
   // Give direct steering the display's next frame, up to 60 Hz. Preserve
   // the room's lower idle rate for the menu, observers and a still view.
@@ -487,7 +502,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   last=t;time+=dt
   const now=t+origin
   if(target)place=target.p.place
-  const location=opening?overview.tick(members,time,still.matches):place
+  const location=opening?overview.tick(members,time,still.matches):preview?.place||place
   const group=[]
   for(const g of members.values()){
    pose(g,now,time,dt,members,still.matches)
@@ -496,7 +511,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   activities.update(group,location,now,still.matches)
   crafted.update(members,dt)
   const elapsed=art.update(now,time)
-  const printing=!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
+  const printing=!preview&&!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
   const shot=printing?'nozzle':place
   // Keep posing the selected actor for the eye anchor. Only hide the body
   // after positioning, so stepping back restores the live gesture and the
@@ -507,7 +522,10 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
    if(target.p.human)target.actor.fade(0)
    else target.root.visible=false
   }
-  if(opening)travelling=lens.backdrop(location,overview.elapsed(time),still.matches,overview.focus(),overview.take())
+  if(preview){
+   journalLens.frame(preview,group,width,height)
+   travelling=false
+  }else if(opening)travelling=lens.backdrop(location,overview.elapsed(time),still.matches,overview.focus(),overview.take())
   else{
    travelling=lens.compose(shot,group,target,time,dt,still.matches,world.exhibit||world.placed['side-0'],firstPerson,driving)
   }
@@ -529,7 +547,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   previousShot=shotKey
   room.draw(time,travelling,false,job.elapsed,job.world,min(1,(t-dissolve)/620))
   frames++
-  if(opening)return
+  if(opening||preview)return
   for(const [id,g] of members){
    point.setFromMatrixPosition(g.actor.tagRig.skull.matrixWorld);point.y+=.255
    const visible=!printing&&!(firstPerson&&target===g)&&place!=='exhibit'&&g.root.visible&&lens.visible(point)
@@ -565,6 +583,6 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   books.dispose();art.dispose();activities.dispose();crafted.dispose()
   renderer.dispose()
  }
- return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView,pickWorld:pick,setGraphics,graphicsInfo,
+ return {sync,focus,eyes,view,watching,journal,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView,pickWorld:pick,setGraphics,graphicsInfo,
   ghostPosition:()=>members.get(self)?.local||members.get(self)?.root.position}
 }

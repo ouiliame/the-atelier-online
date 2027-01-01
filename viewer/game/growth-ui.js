@@ -8,9 +8,10 @@ import {mentorBenefit} from './club-ui.js'
 
 const date=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric'})
 const clock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-const moment=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'})
+const moment=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',hour:'2-digit',hourCycle:'h23',minute:'2-digit',timeZoneName:'short'})
 const sfDay=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',month:'short',day:'numeric',year:'numeric'})
-const source=e=>e.source==='visit'?'Visiting app':e.source==='resident'?'Resident routine':'Studio'
+const source=e=>e.source==='visit'?'App visit':e.source==='resident'?'Resident routine':'Studio'
+const practicePlaces={making:'press',care:'kitchen',music:'music',focus:'tea',planning:'table',hosting:'salon'}
 const priority=['performed','adopted','helped','learned','continued','return','friendship','reunion','project','made','session','gifted','level','hosted','tested']
 // A name or an outfit can change. Only an explicit participant ID links
 // separate occasions. Count San Francisco calendar dates, not sessions.
@@ -41,7 +42,7 @@ function highlight({events,seen}){
  return priority.map(kind=>pool.findLast(e=>e.kind===kind)).find(Boolean)||pool.at(-1)
 }
 
-export function growthUI({$,elem,div,button,state,mine,label,likeness,request,refresh,changePlace,enabled}){
+export function growthUI({$,elem,div,button,state,mine,label,likeness,request,refresh,changePlace,scene,enabled}){
  const dialog=$('growth'),page=$('growthBody'),note=$('growthNote')
  const portrait=$('growthPortrait'),count=$('growthCount'),tabs=$('growthTabs').children
  let session,tab,selected,contact,busy=false,confirming=false
@@ -53,6 +54,16 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
  }
  function close(){
   const trigger=session?.trigger
+  if(session){
+   scene()?.journal(null)
+   document.body.classList.remove('inJournal')
+   peek(false)
+   delete dialog.dataset.section
+   delete dialog.dataset.focus
+   $('projectorCue').removeAttribute('style')
+   dialog.classList.remove('isIndex')
+   left=right=null
+  }
   session=selected=contact=null
   busy=confirming=false
   if(dialog.open){
@@ -76,6 +87,7 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   const open=$('growthOpen')
   if(open)caption(open,unread)
   if(session?.data&&!busy){
+   if(!session.scene&&scene())frame()
    if($('growthPiece')&&!finishedPiece(state(),selected))$('growthPiece').remove()
    banner(mine())
    const summary=state().growth
@@ -104,12 +116,13 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   caption(b,state().growth?.unread)
   return b
  }
- function open(section){
+ function open(section,peerId){
   const person=mine()
   if(!enabled()||!person||person.human||document.querySelector('dialog[open]'))return false
-  session={trigger:document.activeElement?.id,id:person.id,connection:state().connectionId,target:Number.isSafeInteger(section)?section:null}
+  session={trigger:document.activeElement?.id,id:person.id,connection:state().connectionId,peerId,target:Number.isSafeInteger(section)?section:null}
   tab='story'
   banner(person)
+  document.body.classList.add('inJournal')
   dialog.showModal()
   load(session,section==='progress'||section==='people'?section:'story')
   return true
@@ -132,14 +145,27 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   contact=null
   confirming=false
   note.textContent=''
-  page.replaceChildren(div('growthFine','Opening the journal…'))
+  page.replaceChildren(div('journalLoading','Opening the journal…'))
   for(const b of tabs)b.disabled=true
   try{
    const data=await request('growth')
    if(!valid(s))return
+   // A log link or a private rehearsal can refer to a moment outside
+   // the most recent batch. Never cache historical names across dialogs.
+   if(s.target>=data.floor&&s.target<data.events[0]?.seq){
+    await extend(s,data)
+    if(!valid(s))return
+   }
    s.data=data
-   selected=data.events.find(e=>e.seq===s.target)||highlight(data)
-   s.target=null
+   const target=data.events.find(e=>e.seq===s.target)
+   selected=target||highlight(data)
+   // Returning from a private rehearsal may restore a friendship view
+   // only if the fresh milestone still names that collaborator.
+   if(s.peerId&&target){
+    contact=target.contacts?.find(c=>c.id===s.peerId)
+    if(contact)tab='people'
+   }
+   s.target=s.peerId=null
    for(const b of tabs)b.disabled=false
    $('growthNew').hidden=true
    draw()
@@ -154,31 +180,36 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
    if(valid(s))await refresh()
   }catch{if(valid(s))note.textContent='Couldn’t update the unread count.'}
  }
+ async function extend(s,data){
+  const before=data.events[0].seq
+  const older=[]
+  let after=data.floor-1
+  while(after<before-1){
+   const result=await request('growth?after='+after)
+   if(!valid(s))return
+   if(result.epoch!==data.epoch){close();return}
+   older.push(...result.events.filter(e=>e.seq<before))
+   if(!result.more||!(result.events.at(-1)?.seq>after))break
+   after=result.events.at(-1).seq
+  }
+  data.events.unshift(...older)
+  data.floor=data.events[0].seq
+  return older
+ }
  async function earlier(s,person){
   if(!valid(s)||busy)return
   busy=true
   for(const b of [...tabs,...page.querySelectorAll('button')])b.disabled=true
-  note.textContent='Opening earlier pages…'
+  note.textContent='Finding earlier moments…'
   try{
-   const data=s.data,before=data.events[0].seq
-   const older=[]
-   let after=data.floor-1
-   while(after<before-1){
-    const result=await request('growth?after='+after)
-    if(!valid(s))return
-    if(result.epoch!==data.epoch){close();return}
-    older.push(...result.events.filter(e=>e.seq<before))
-    if(!result.more||!(result.events.at(-1)?.seq>after))break
-    after=result.events.at(-1).seq
-   }
-   data.events.unshift(...older)
-   data.floor=data.events[0].seq
+   const older=await extend(s,s.data)
+   if(!valid(s))return
    note.textContent=''
    if(person)openTie(person)
    else if(tab==='story'&&older.length)choose(older.at(-1))
    else draw()
   }catch{
-   if(valid(s))note.textContent='Couldn’t open earlier pages. Try again.'
+   if(valid(s))note.textContent='Couldn’t load earlier moments. Try again.'
   }finally{
    if(s===session){
     busy=false
@@ -193,7 +224,6 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
  const symbol=e=>icon(markers[e.kind]||markers[e.skill||e.id]||'other')
  const stats=$('folioStats'),mobile=matchMedia('(max-width:740px) and (orientation:portrait), (max-width:615px)')
  let left,right,indexing=false,gesture,chosenSkill
- const maxRows=5
  function etched(e){
   const box=div('engraving')
   box.innerHTML=plate(e)
@@ -201,6 +231,8 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
  }
  function plates(){
   const a=div('pageLeft'),b=div('pageRight')
+  b.setAttribute('aria-live','polite')
+  b.setAttribute('aria-atomic','true')
   page.replaceChildren(a,b)
   left=a;right=b
  }
@@ -222,7 +254,7 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   indexing=false
   tab='people'
   selected=together(data.events,person.id)[0]
-  draw(true)
+  draw()
   $('growthPair')?.focus({preventScroll:true})
  }
  function neighbor(person){return state().profiles.find(p=>p.id===person.id&&!p.human)}
@@ -231,18 +263,19 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   b.setAttribute('aria-label','Moments with '+person.name)
   if(profile)b.append(likeness(profile))
   else b.append(icon('profile'))
-  const title=div()
+  const title=div('tieLabel')
   title.append(markAgent(elem('span',person.name),profile,true))
   if(summary)title.append(div('growthFine',summary))
   b.append(title)
   return b
  }
  function choose(e,preserve=false){
+  if(e===selected&&preserve&&!indexing)return
   if(!preserve)contact=null
   selected=e
   indexing=false
   tab=contact?'people':'story'
-  draw(true)
+  draw()
   $('growthHeadline')?.focus({preventScroll:true})
  }
  const series=data=>contact?together(data.events,contact.id):[...data.events].reverse()
@@ -256,9 +289,10 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   const rail=div('folioRail')
   const older=data.floor<all.at(-1)?.seq
   for(const step of [-1,0,1]){
-   const text=step<0?'Newer moment':step?'Earlier moment':'Open index'
-   const b=button(step===0?(index+1)+'   /   '+all.length:step<0?'‹':'›',()=>step?advance(step):toggleIndex(),'')
-   if(step===0)b.prepend(icon('read'))
+   const text=step<0?'Newer moment':step?'Earlier moment':'All moments'
+   const b=button(step===0?(index+1)+'  /  '+all.length:step<0?'‹':'›',()=>step?advance(step):toggleIndex(),'')
+   if(step)b.setAttribute('aria-keyshortcuts',step<0?'ArrowLeft':'ArrowRight')
+   if(step===0)b.prepend(icon('read'),elem('span','Moments','indexLabel'))
    b.setAttribute('aria-label',text);b.title=text
    b.disabled=step<0?index===0:step===1?!older&&index===all.length-1:false
    b.id=step<0?'folioPrev':step?'folioNext':'folioIndex'
@@ -268,11 +302,22 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
  }
  function toggleIndex(){
   indexing=!indexing
-  if(mobile.matches)draw(true)
+  if(mobile.matches){
+   dialog.classList.toggle('isIndex',indexing)
+   focusIndex()
+  }
   else{
    indexing=false
    const row=left.querySelector('[aria-pressed=true]')
    row?.focus();row?.scrollIntoView({block:'nearest'})
+  }
+ }
+ function focusIndex(){
+  const list=left?.querySelector('.growthList,.folioSkills')
+  const row=list?.querySelector('[aria-pressed=true]')
+  if(row&&list.clientHeight){
+   const delta=row.offsetTop-list.scrollTop
+   if(delta<0||delta+row.offsetHeight>list.clientHeight)list.scrollTop=row.offsetTop-(list.clientHeight-row.offsetHeight)/2
   }
  }
  function indexPage(data,all,index){
@@ -292,60 +337,58 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
    if(fresh)header.append(elem('small',fresh+' new'))
   }
   left.append(header)
-  const list=div('growthList'),start=Math.floor(index/maxRows)*maxRows
-  for(const m of all.slice(start,start+maxRows)){
+  const list=div('growthList')
+  let previousTime
+  for(const m of all){
    const b=button('',()=>choose(m,true),'growthRow'+(contact?' growthTogether':''))
    b.dataset.seq=m.seq
    b.setAttribute('aria-pressed',String(m===selected))
    const detail=div('folioRowText')
-   const here=label(m.place)
-   detail.append(elem('strong',m.title),div('growthFine',contact?m.detail:([m.peers.slice(0,2).join(' & '),here].filter(Boolean).join('  ·  '))))
+   detail.append(elem('strong',m.title))
+   if(contact)detail.append(div('growthFine',m.detail))
    const seal=div('folioSeal')
    seal.append(symbol(m))
    const time=elem('time',sfDay.format(m.at)===sfDay.format(Date.now())?clock.format(m.at):date.format(m.at))
    time.dateTime=new Date(m.at).toISOString()
    time.title=moment.format(m.at)
+   if(time.textContent===previousTime)time.hidden=true
+   previousTime=time.textContent
    b.append(seal,detail,time)
+   b.setAttribute('aria-label',[m.title,m.detail,time.title].join('. '))
    if(m.seq>data.seen)b.classList.add('growthFresh')
    b.title=m.detail
    list.append(b)
   }
+  if(data.floor<all.at(-1)?.seq)list.append(button('Earlier moments',()=>earlier(session),'growthLink'))
   left.append(list)
-  if(all.length>maxRows||data.floor<all.at(-1)?.seq){
-   const prev=button('‹  Newer',()=>choose(all[start-maxRows],true),'')
-   prev.disabled=!start
-   const next=button('Earlier  ›',()=>all[start+maxRows]?choose(all[start+maxRows],true):earlier(session),'')
-   next.disabled=!all[start+maxRows]&&data.floor>=all.at(-1).seq
-   const rail=div('folioSheetsNav')
-   rail.append(prev,elem('small',1+start+'–'+Math.min(start+maxRows,all.length)+' of '+all.length+(data.floor<all.at(-1).seq?'+':'')),next)
-   left.append(rail)
-  }
  }
- function story(data){
+ function story(data,reuse){
   const all=series(data),e=selected||all[0]
   if(!e){
-   left.append(elem('h3','No milestones yet'),elem('p','A meeting, a finished piece or a new friend will leave a mark here.'))
-   right.append(etched({kind:'friendship'}),elem('h3','The first visit'),elem('p','Watch '+mine().name+' explore the studio.'))
+   if(!reuse)left.append(elem('h3','No milestones yet'),elem('p','A meeting, a finished piece or a new friend will leave a mark here.'))
+   right.append(elem('h3','The first visit'),elem('p','Watch '+mine().name+' explore the studio.'))
    return
   }
   const index=all.indexOf(e)
-  indexPage(data,all,index)
+  if(reuse){
+   for(const row of left.querySelectorAll('[data-seq]'))row.setAttribute('aria-pressed',String(Number(row.dataset.seq)===e.seq))
+  }else indexPage(data,all,index)
   const lead=div('growthStory'),title=elem('h3',e.title)
   title.id='growthHeadline';title.tabIndex=-1
   const when=elem('time',moment.format(e.at),'growthFine')
   when.dateTime=new Date(e.at).toISOString()
   const stamp=div('growthStamp')
-  stamp.append(when,elem('span',source(e)))
-  const illustration=etched(e)
-  lead.append(stamp,illustration,title,elem('p',e.detail))
+  const spot=label(e.place)
+  stamp.append(elem('span',spot||'The Atelier'),when)
+  stamp.title=source(e)
+  const byline=div('journalByline')
+  byline.append(stamp)
+  if(!scene())lead.append(etched(e))
+  lead.append(byline,title,elem('p',e.detail))
   if(!contact&&e.contacts?.length){
    const cast=div('growthCast')
    for(const person of e.contacts)cast.append(tieButton(person))
-   lead.append(cast)
-  }
-  if(contact){
-   const tie=button(days(all)+'   ·   View history',toggleIndex,'mobileTie')
-   lead.append(tie)
+   byline.prepend(cast)
   }
   const piece=finishedPiece(state(),e)
   if(piece){
@@ -361,18 +404,26 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
    read.ontoggle=()=>{if(read.open)read.scrollIntoView({block:'nearest'})}
    lead.append(read)
   }
-  const spot=label(e.place),actions=div('folioActions')
+  const actions=div('folioActions')
   if(e.ref==='theatre'){
    const b=action('Rehearse','growthTheatre',()=>{
+    const {id,connection}=session,seq=e.seq,peerId=contact?.id,mount=e.mount||'overhead'
     close()
-    window.dispatchEvent(new CustomEvent('atelier-rehearsal'))
+    // The rehearsal has its own close and focus handling. Re-fetch the
+    // milestone on return so no withdrawn work is kept in the dialog.
+    const onClose=()=>{if(mine()?.id===id&&state().connectionId===connection)open(seq,peerId)}
+    window.dispatchEvent(new CustomEvent('atelier-rehearsal',{detail:{onClose,mount}}))
    },'folioGold')
    b.prepend(icon('theatre'))
+   b.setAttribute('aria-keyshortcuts','R')
+   b.append(elem('kbd','R'))
    actions.append(b)
   }
   if(spot){
    const b=action('View '+the(spot),'growthPlace',()=>{close();changePlace(e.place)},'folioPlace')
    b.prepend(icon('map'))
+   b.setAttribute('aria-keyshortcuts','V')
+   b.append(elem('kbd','V'))
    actions.append(b)
   }
   if(actions.childElementCount)lead.append(actions)
@@ -390,20 +441,42 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   }
   left.append(directory)
   if(data.floor<data.events[0]?.seq)left.append(action('Earlier moments','growthEarlier',()=>earlier(session),'growthLink'))
-  right.append(etched({kind:'friendship'}),elem('h3','At the same table'))
   const first=links[0]
   if(first){
-   right.append(elem('p',mine().name+' and '+first[0].name+'  ·  '+days(first[1])))
-   right.append(button('See moments with '+first[0].name,()=>openTie(first[0]),'folioGold'))
+   const [person,events]=first,profile=neighbor(person)
+   const pair=div('growthCameos')
+   if(profile)pair.append(likeness(mine()),likeness(profile))
+   right.append(pair,elem('small',days(events)+'   ·   '+events.length+(events.length===1?' moment':' moments')),
+    elem('h3',mine().name+' & '+person.name),elem('p',events[0].detail))
+   right.append(glyph('read','Shared moments',()=>openTie(person),'folioGold'))
   }
  }
- function progress(data){
+ function progress(data,reuse){
   const sorted=[...data.skills].sort((a,b)=>b.xp-a.xp)
   const skill=sorted.find(q=>q.id===chosenSkill)||sorted[0]
+  if(reuse){
+   for(const row of left.querySelectorAll('[data-skill]'))row.setAttribute('aria-pressed',String(row.dataset.skill===skill.id))
+  }else skillList(sorted,skill)
+  const detail=div('skillPlate')
+  detail.id='folioTalent';detail.tabIndex=-1
+  const title=elem('h3',skill.label)
+  const mark=div('journalMedal')
+  mark.append(symbol(skill))
+  mark.style.setProperty('--earned',100*skill.xp/(skill.next||skill.xp||1)+'%')
+  const xp=skill.next?skill.xp+' / '+skill.next+' XP':skill.xp+' XP'
+  detail.append(mark,elem('small','Level '+skill.level+'   ·   '+xp),title,elem('p',skill.perk))
+  if(skill.mentoring)detail.append(elem('p',mentorBenefit(skill,mine()),'growthMentor'))
+  if(skill.unlock)detail.append(elem('small','At level '+(skill.level+1)),elem('p',skill.unlock,'growthFine'))
+  const event=data.events.findLast(e=>e.skill===skill.id)
+  if(event)detail.append(glyph('read',event.title+' · '+date.format(event.at),()=>choose(event),'growthLink'))
+  detail.append(button('All skills',toggleIndex,'folioMobile'))
+  right.append(detail)
+ }
+ function skillList(sorted,skill){
   left.append(elem('h3','Skills'))
   const list=div('folioSkills')
   for(const k of sorted){
-   const item=button('',()=>{chosenSkill=k.id;indexing=false;draw(true);$('folioTalent').focus({preventScroll:true})},'growthSkill')
+   const item=button('',()=>{chosenSkill=k.id;indexing=false;draw();$('folioTalent').focus({preventScroll:true})},'growthSkill')
    item.setAttribute('aria-pressed',String(k===skill))
    item.dataset.skill=k.id
    const detail=div(),meter=elem('progress')
@@ -416,29 +489,17 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
    list.append(item)
   }
   left.append(list)
-  const detail=div('skillPlate')
-  detail.id='folioTalent';detail.tabIndex=-1
-  const title=elem('h3',skill.label)
-  const mark=etched({kind:'talent',skill:skill.id,ref:({hosting:'theatre',planning:'story',focus:'tea'})[skill.id]})
-  const xp=skill.next?skill.xp+' / '+skill.next+' XP':skill.xp+' XP'
-  detail.append(mark,elem('small','Level '+skill.level+'   ·   '+xp),title,elem('p',skill.perk))
-  if(skill.mentoring)detail.append(elem('p',mentorBenefit(skill,mine()),'growthMentor'))
-  if(skill.unlock)detail.append(elem('small','At level '+(skill.level+1)),elem('p',skill.unlock,'growthFine'))
-  const event=data.events.findLast(e=>e.skill===skill.id)
-  if(event)detail.append(button(event.title+' · '+date.format(event.at),()=>choose(event),'growthLink'))
-  detail.append(button('All skills',toggleIndex,'folioMobile'))
-  right.append(detail)
  }
  function memory(data){
   const app=data.paired&&session.connection
   const name=mine().visiting&&mine().controller&&mine().controller!=='App'?mine().controller:'the paired app'
-  left.append(elem('h3','Memory'),elem('p','Your private record at the Atelier.'))
-  const lock=etched({ref:'book'})
-  left.append(lock,elem('h4',data.events.length+' moments on these pages'))
-  left.append(elem('p','Up to 240 milestones from the past 90 days.'))
+  left.append(elem('h3','Memory'),elem('p','Up to 240 milestones from the past 90 days.'))
+  const lock=div('journalMedal')
+  lock.append($('growthTabs').querySelector('[data-page=memory] svg').cloneNode(true))
+  right.append(lock)
   right.append(elem('h3',data.shared?'Shared with '+name:'Private history'),
-   elem('p',app?'Sharing lets '+name+' read past milestones on return visits. The app can save a copy. Only this pairing gets access.':'Pair an app to let it read past milestones on a return visit.'),
-   elem('p','Milestones include names, places and shared work. Chats and journal entries stay out of this history.'))
+   elem('p',app?'Only '+name+' can read these milestones with your permission. It can keep a copy.':'Pair an app to let it read past milestones on a return visit.'),
+   elem('p','Milestones include names, places and shared work. Chats and the resident log stay private.'))
   if(app)right.append(action(data.shared?'Stop sharing':'Share with paired app','growthShare',()=>save({op:'share',enabled:!data.shared,connectionId:session.connection}),'growthSave'))
   right.append(elem('p','Holds up to 240 moments for 90 days.','folioMobile growthFine'))
   if(!data.events.length&&!data.shared)return
@@ -493,18 +554,63 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   page.replaceChildren(button('Reload',()=>load(session),'growthLink'))
  }
  function switchTo(next){
-  if(busy||!session?.data)return
+  const directory=next==='progress'||next==='people'
+  if(busy||!session?.data||(tab===next&&!contact&&(!mobile.matches||indexing===directory)))return
   if(contact)selected=highlight(session.data)
   contact=null
-  indexing=next==='progress'||next==='people'
+  indexing=directory
   tab=next
   confirming=false
   note.textContent=''
-  draw(true)
+  draw()
  }
- function draw(flip=false){
+ // The lens is temporary and private. Moving the camera never sends a
+ // walk, moves a participant or writes a performance to shared state.
+ function frame(){
+  if(!scene()||!session?.data)return
+  const data=session.data,person=mine()
+  let place=person?.place||'entry',focus='place',subject,mount
+  if(tab==='story'||contact){
+   const e=selected
+   place=e?.place||place
+   if(e?.ref==='theatre'){
+    place='salon'
+    focus='theatre'
+    mount=e.mount||'overhead'
+   }else if(e?.contacts?.length){
+    const partner=neighbor(contact||e.contacts[0])
+    if(partner?.online&&partner.place===place){
+     focus='people'
+     subject=partner.id
+    }
+   }
+  }else if(tab==='progress'){
+   place=practicePlaces[left.querySelector('[aria-pressed=true]')?.dataset.skill]||place
+  }else if(tab==='people'){
+   const first=friends(data)[0]
+   const partner=first&&neighbor(first[0])
+   if(partner?.online){place=partner.place;focus='people';subject=partner.id}
+  }
+  const shot={place,focus,subject,mount,portrait:mobile.matches}
+  const key=JSON.stringify(shot)
+  if(session.scene===key)return
+  if(!scene().journal({...shot,projection:rect=>{
+   // Use the model's screen corners, including the lens shift on resize.
+   Object.assign($('projectorCue').style,rect)
+  }}))return
+  session.scene=key
+  dialog.dataset.focus=focus
+  page.querySelector('.engraving')?.remove()
+ }
+ function draw(){
   const data=session.data
-  plates()
+  const different=dialog.dataset.section&&dialog.dataset.section!==tab
+  const reuse=left?.isConnected&&!different&&session.lastContact===contact&&session.size===data.events.length&&
+   (tab==='progress'||tab==='story'||contact)&&!busy
+  if(reuse)right.replaceChildren()
+  else plates()
+  session.size=data.events.length
+  session.lastContact=contact
   dialog.dataset.section=tab
   for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.page===tab))
   const active=tab==='story'||contact
@@ -514,8 +620,8 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
    session.ack=data.latest
    ack(session)
   }
-  if(active)story(data)
-  else if(tab==='progress')progress(data)
+  if(active)story(data,reuse)
+  else if(tab==='progress')progress(data,reuse)
   else if(tab==='people')people(data)
   else memory(data)
   dialog.classList.toggle('isIndex',indexing||active&&!selected)
@@ -524,29 +630,49 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
   const count=state().friends.filter(pair=>pair.includes(session.id)).length
   stats.append(glyph('other',total+' XP',()=>switchTo('progress'),'','View skills'),
    glyph('friend',String(count),()=>switchTo('people'),'','View people'))
-  if(flip&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
-   const leaf=dialog.querySelector('.folioFlip')
-   leaf.getAnimations().forEach(t=>t.cancel())
-   leaf.animate([{transform:'rotateY(-4deg)',opacity:.74},{transform:'rotateY(-80deg)',opacity:.45,offset:.48},{transform:'rotateY(-165deg)',opacity:0}],
-    {duration:315,easing:'cubic-bezier(.28,.57,.3,1)'})
+  frame()
+  focusIndex()
+  // The section is the only animation boundary. Moving the selection,
+  // swiping, and receiving a state refresh leave the controls in place.
+  if(different&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+   for(const sheet of [left,right])sheet.animate([{opacity:.48},{opacity:1}],{duration:160,easing:'ease-out'})
   }
  }
+ function peek(on){
+  dialog.classList.toggle('watchOnly',on)
+  $('folioSheets').querySelector('.growthHead').inert=on
+  page.inert=$('growthTabs').inert=on
+  const b=$('journalPeek')
+  b.setAttribute('aria-pressed',String(on))
+  b.title=on?'Show journal (H)':'See the room (H)'
+  b.setAttribute('aria-label',on?'Show journal controls':'Hide journal controls')
+  if(on)b.focus({preventScroll:true})
+ }
+ $('projectorCue').onclick=()=>{if(!busy)$('growthTheatre')?.click()}
+ $('journalPeek').onclick=()=>peek(!dialog.classList.contains('watchOnly'))
+ mobile.addEventListener('change',()=>{if(session?.data){frame();focusIndex()}})
  for(const b of tabs)b.onclick=()=>switchTo(b.dataset.page)
  $('lensXP').onclick=()=>open('progress')
  $('lensFriends').onclick=()=>open('people')
  portrait.onclick=open
  portrait.setAttribute('aria-keyshortcuts','J')
  $('closeGrowth').onclick=close
- dialog.oncancel=e=>{e.preventDefault();close()}
+ dialog.oncancel=e=>{e.preventDefault();if(dialog.classList.contains('watchOnly'))peek(false);else close()}
  dialog.onclick=e=>{
-  if(e.target!==dialog)return
-  const b=dialog.getBoundingClientRect()
-  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)close()
+  if(e.target===dialog&&dialog.classList.contains('watchOnly'))peek(false)
  }
  dialog.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||e.isComposing||e.repeat)return
-  // Closing returns focus to the HUD. Keep this same key from reopening the book.
+  // Closing returns focus to the HUD. Keep this same key from reopening the journal.
   if(e.key.toLowerCase()==='j'){e.preventDefault();e.stopPropagation();close();return}
+  const key=e.key.toLowerCase()
+  if(key==='h'){e.preventDefault();$('journalPeek').click();return}
+  if(dialog.classList.contains('watchOnly'))return
+  if(key==='r'||key==='v'){
+   const action=$(key==='r'?'growthTheatre':'growthPlace')
+   if(action?.getClientRects().length){e.preventDefault();e.stopPropagation();action.click()}
+   return
+  }
   if(!['ArrowRight','ArrowLeft'].includes(e.key))return
   e.preventDefault();e.stopPropagation()
   if(e.target.closest('#growthTabs')){
@@ -554,12 +680,12 @@ export function growthUI({$,elem,div,button,state,mine,label,likeness,request,re
    next.click();next.focus()
   }else advance(e.key==='ArrowRight'?1:-1)
  })
- page.addEventListener('touchstart',e=>{
+ dialog.addEventListener('touchstart',e=>{
   const t=e.touches[0]
-  gesture=e.touches.length===1&&!e.target.closest('button,summary,details')&&{x:t.clientX,y:t.clientY}
+  gesture=!dialog.classList.contains('watchOnly')&&e.touches.length===1&&!e.target.closest('button:not(#projectorCue),summary,details')&&{x:t.clientX,y:t.clientY}
  },{passive:true})
- page.addEventListener('touchcancel',()=>{gesture=null},{passive:true})
- page.addEventListener('touchend',e=>{
+ dialog.addEventListener('touchcancel',()=>{gesture=null},{passive:true})
+ dialog.addEventListener('touchend',e=>{
   if(!gesture||!e.changedTouches.length)return
   const t=e.changedTouches[0],x=t.clientX-gesture.x,y=t.clientY-gesture.y
   gesture=null

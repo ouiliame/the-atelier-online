@@ -263,10 +263,20 @@ export function projectArt(room,world){
  // Paint only while projected. A separate dynamic mesh leaves the cached
  // architecture intact during the show and reveals the current slide after it.
  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
- let start=0,film,frame=-1
+ let start=0,film,frame=-1,preview=null,previewAt=null
+ // Never touch the live projection clock or the cached slide for private
+ // rehearsals. Browsing two moments from the same mount continues the shot.
+ function journal(mount){
+  const next=mount==='stand'||mount==='overhead'?mount:null
+  if(preview===next)return
+  preview=next;previewAt=null;frame=-1
+  if(film)film.mesh.visible=false
+ }
  function project(now){
   if(!panel)return
-  const age=now-start,show=start&&age>=0&&age<60000
+  if(preview)previewAt??=now
+  const age=preview?now-previewAt+1800:now-start
+  const show=preview||start&&age>=0&&age<60000
   if(!show){
    if(film)film.mesh.visible=false
    return
@@ -283,17 +293,14 @@ export function projectArt(room,world){
    film={...shot,mesh}
   }
   film.mesh.visible=true
-  const next=reduce.matches?80:Math.floor(age*.015)
+  const next=reduce.matches?-2:Math.floor(age*.015)
   if(next===frame)return
   frame=next
-  // The same miniature theatre plays on the same clock for late arrivals.
-  const f=reduce.matches?.64:(next%180)/179
-  const crossing=Math.max(0,Math.min(1,(f-.12)/.76))
-  shadowFrame(film.ctx,crossing*crossing*(3-2*crossing),false,true)
-  if(!reduce.matches){
-   film.ctx.fillStyle='rgba(39,10,22,'+Math.max(0,1-10*Math.min(f,1-f))+')'
-   film.ctx.fillRect(0,0,768,432)
-  }
+  // Keep late arrivals in sync. One journey there and back every 12s,
+  // pausing at each wing. A stand stops the hare below the moth.
+  const beat=reduce.matches?.69:((next%180)+180)%180/90
+  const crossing=Math.max(0,Math.min(1,(1-Math.abs(beat-1)-.08)/.84))
+  shadowFrame(film.ctx,crossing*crossing*(3-2*crossing),preview==='stand',!preview,beat*6)
   film.texture.needsUpdate=true
  }
  const original=projector?.emissiveMap
@@ -389,5 +396,5 @@ export function projectArt(room,world){
   film?.texture.dispose()
   book.texture.dispose();screen.texture.dispose();board.dispose()
  }
- return {sync,update,dispose}
+ return {sync,update,dispose,journal}
 }
