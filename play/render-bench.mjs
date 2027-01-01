@@ -8,6 +8,7 @@ import {createRequire} from 'node:module'
 import {resolve,extname} from 'node:path'
 import {tmpdir} from 'node:os'
 const root=resolve(import.meta.dirname,'..'),[label='run',...flags]=process.argv.slice(2)
+const only=flags.find(f=>f.startsWith('--views='))?.slice(8).split(',')
 const has=f=>flags.includes(f),hour=+flags.find(f=>f.startsWith('--hour='))?.slice(7)
 // One GPU run at a time across worktrees, so timings stay comparable.
 const lock=resolve(tmpdir(),'atelier-render-bench.lock')
@@ -54,7 +55,7 @@ try{
    r.walk=await page.evaluate(()=>window.bench.walk())
   }
   if(has('--probe'))console.log(JSON.stringify(await page.evaluate(()=>window.bench.probe()),null,1))
-  if(!has('--no-shots'))for(const v of await page.evaluate(()=>window.bench.views)){
+  if(!has('--no-shots'))for(const v of (await page.evaluate(()=>window.bench.views)).filter(v=>!only||only.includes(v))){
    await page.evaluate(v=>window.bench.view(v),v)
    await page.screenshot({path:resolve(out,name+'-'+v+'.jpg'),type:'jpeg',quality:92,scale:'css'})
   }
