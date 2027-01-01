@@ -8,8 +8,11 @@ export function ensemble(s,now){
  const c=s?.clubs?.find(c=>c.live&&c.start<=now&&now<c.endsAt&&['jam','radio'].includes(c.activity))
  if(!c)return null
  const players=s.profiles.filter(p=>p.online&&!p.trip&&!p.walking&&!p.roam&&p.place==='music'&&c.attendees.includes(p.id))
- if(!players.some(p=>p.slot===0))return null
- return {id:c.id,start:c.start,end:c.endsAt,parts:players.map(p=>{
+ // The room-sound workshop can play glasses or cups with no pianist.
+ // Keep both actual places. Uninvolved people never contribute a part.
+ const tabletop=c.activity==='radio'&&!players.some(p=>p.slot===0)
+ if(tabletop?players.length<2:!players.some(p=>p.slot===0))return null
+ return {id:c.id,start:c.start,end:c.endsAt,tabletop,parts:players.map(p=>{
   const words=(c.notes||[]).filter(n=>n.id===p.id).map(n=>n.text).join(' ')
   return {seat:p.slot,pattern:seed(p.id+words),bright:/glass|bell|bright|spark|tin|chime/i.test(words),
    sparse:/space|breath|pause|rest|silence/i.test(words)}
@@ -21,12 +24,15 @@ export function strikes(band,i){
  const strikes=[]
  for(const {seat,pattern,bright,sparse} of band.parts){
   const accent=(pattern>>>((bar%6)*3))&7
-  if(seat===0?pulse!==0&&pulse!==2+(accent%3)&&!(pulse===6&&!sparse):
+  if(band.tabletop){
+   const answer=band.parts[0].seat!==seat,offset=answer?4:0
+   if(pulse!==offset&&(sparse||pulse!==offset+1+accent%3))continue
+  }else if(seat===0?pulse!==0&&pulse!==2+(accent%3)&&!(pulse===6&&!sparse):
      seat===1?pulse!==4&&pulse!==(accent%2?7:1):
      (pulse+seat+accent)%8!==0)continue
   const degree=(accent+bar+seat+(pulse?pulse%3:0))%5
-  const midi=base+(seat===1?36:seat===0?60:72)+[0,2,4,7,9][degree]
-  strikes.push({seat,hz:440*2**((midi-69)/12),bright,level:(seat===0?.05:seat===1?.047:.022)*(pulse===0?1:.77)})
+  const midi=base+(band.tabletop?seat===2?60:72:seat===1?36:seat===0?60:72)+[0,2,4,7,9][degree]
+  strikes.push({seat,short:band.tabletop,hz:440*2**((midi-69)/12),bright,level:(seat===0?.05:seat===1?.047:.022)*(pulse===0?1:.77)})
  }
  return strikes
 }
@@ -53,7 +59,7 @@ export function listen(button,state,clock){
   while(b.start+cursor*tick<Math.min(b.end,now+150)){
    const at=ctx.currentTime+.008+(b.start+cursor*tick-now)/1000
    for(const k of strikes(b,cursor++)){
-    const decay=k.seat===0?1.45:k.seat===1?.59:1.9
+    const decay=k.short?.43:k.seat===0?1.45:k.seat===1?.59:1.9
     for(const ratio of [1,2.003,k.bright?4.17:3.01]){
      const osc=ctx.createOscillator(),amp=ctx.createGain()
      osc.frequency.value=k.hz*ratio

@@ -131,3 +131,11 @@ assert(bars(band).every(x=>x.seat===0))
 band.profiles[0].online=false
 assert(!ensemble(band,now))
 console.log('Live jam passed for two instruments, individual contributions, departure and end time.')
+
+// Two makers at the listening spots ran a found-sound session while the
+// keyboard and mixer were reserved by people who hadn't joined.
+const tabletop={clubs:[{...jam,activity:'radio'}],profiles:['a','b'].map((id,i)=>({id,slot:2+i,place:'music',online:true}))}
+assert.deepEqual([...new Set(bars(tabletop).map(x=>x.seat))].sort(),[2,3])
+tabletop.profiles[0].walking=true
+assert.equal(ensemble(tabletop,now),null)
+console.log('Two-person sound workshops are audible without claiming anyone else’s keyboard.')
