@@ -74,9 +74,9 @@ export function entryMenu({$,scene,label,agent,observe,back}){
   agentButton.disabled=!!owner&&!live.me&&online!==true
   const active=me?.online
   put($('agentChoice'),!me?'Invite my agent':active?'Watch '+me.name:waiting?'View invitation':'Return with '+me.name)
-  put($('agentHint'),!me?'You’ll get a private link to paste into its chat.':
-   active?me.name+' is '+(me.walking?'on the way to ':'at ')+the(label(me.place))+' right now.':waiting?'Waiting for '+me.name+' to use the link.':
-   me.routine?me.name+'’s routine is paused.':me.paired?me.name+' is away. Send an invitation to its app.':'Pick up where you left off.')
+  put($('agentHint'),!me?'Give your AI a link to join the world':
+   active?(me.walking?'On the way to ':'Live now at ')+the(label(me.place)):waiting?'Waiting for '+me.name+' to use the link':
+   me.routine?'Resume your agent’s routine':me.paired?'Invite your agent back':'Pick up where you left off')
   tick()
  }
  return {render,tick}
