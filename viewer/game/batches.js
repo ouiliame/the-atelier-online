@@ -214,13 +214,15 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[]}={}){
    center[i*2]=(P[a]+P[b]+P[c])/3;center[i*2+1]=(P[a+2]+P[b+2]+P[c+2])/3
   }
   group.faces=[]
+  const big=new Uint8Array(tris)
   const wall=solid(sources[0].o.material)
   for(let i=0;i<tris;i++){
    const a=index[i*3]*3,b=index[i*3+1]*3,c=index[i*3+2]*3
-   if(!wall||sources[owner[a/3]].movable)continue
    const ux=P[b]-P[a],uy=P[b+1]-P[a+1],uz=P[b+2]-P[a+2],vx=P[c]-P[a],vy=P[c+1]-P[a+1],vz=P[c+2]-P[a+2]
    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx
    if(nx*nx+ny*ny+nz*nz<4*broad*broad)continue
+   big[i]=1
+   if(!wall||sources[owner[a/3]].movable)continue
    for(const k of [a,b,c])group.faces.push(P[k],P[k+1],P[k+2])
   }
   const ranges=[]
@@ -246,7 +248,7 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[]}={}){
    mesh.name=mesh.material.name+' · block'
    mesh.castShadow=first.castShadow;mesh.receiveShadow=first.receiveShadow
    mesh.matrixAutoUpdate=false;mesh.raycast=()=>{}
-   const leaf={mesh,box:new T.Box3().setFromBufferAttribute(g.attributes.position)}
+   const {material:m}=mesh,leaf={mesh,matters:!m.emissive||m.emissive.getHex()>0||list.some(t=>big[t]),box:new T.Box3().setFromBufferAttribute(g.attributes.position)}
    g.boundingBox=leaf.box;g.boundingSphere=leaf.box.getBoundingSphere(new T.Sphere())
    for(let i=0;i<fill;i++){
     const old=used[i]
@@ -337,16 +339,20 @@ export function blocks(model,renderer,{limit=4500,floor=null,outside=[]}={}){
   last=key;view.draw(camera,mirror,open)
  }
  // Null shows everything, for the sun's shadow and the contact map.
- function cull(camera,mirror=false,open=false){
+ function cull(camera,mirror=false,open=false,hurry=false){
   if(camera)look(camera,mirror,open)
-  for(const o of leaves)o.mesh.visible=!camera||sees(o.box)
+  // The floor blurs what it reflects. On the move its mirror keeps walls,
+  // lamps, windows and whatever stands close, and lets small things go.
+  const brief=camera&&mirror&&hurry,eye=camera?.position
+  const far=(b,d)=>brief&&b.distanceToPoint(eye)>d
+  for(const o of leaves)o.mesh.visible=!camera||!(!o.matters&&far(o.box,5))&&sees(o.box)
   // Daylight in a one-pixel gap beside a window frame is easy to notice.
-  for(const o of beyond)o.mesh.visible=!camera||sees(o.box,4)
+  for(const o of beyond)o.mesh.visible=!camera||!(brief&&/hills/.test(o.mesh.name))&&sees(o.box,4)
   for(const crowd of crowds){
    const {parts}=crowd,first=parts[0].o,on=shown(first,model)
    place(crowd)
    const ids=[]
-   if(on)for(let i=0;i<first.count;i++)if(!camera||sees(crowd.boxes[i]))ids.push(i)
+   if(on)for(let i=0;i<first.count;i++)if(!camera||!far(crowd.boxes[i],5)&&sees(crowd.boxes[i]))ids.push(i)
    const pick=ids.join()
    for(const {o,mesh} of parts){
     mesh.visible=!!ids.length&&o.visible

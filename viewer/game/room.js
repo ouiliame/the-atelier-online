@@ -179,8 +179,8 @@ export async function openRoom(canvas,progress){
  // The plate and its mirror cull the room; the live pass culls the cast.
  // A settled plate is kept and studied, so it draws everything in frame. The
  // shortcut behind walls, good to a few pixels, is for a moving camera.
- let studied=true
- const show=(lens,mirror)=>solid.cull(lens,mirror,studied)
+ let studied=true,hurried=false
+ const show=(lens,mirror)=>solid.cull(lens,mirror,studied,hurried)
  const away=[],machinery=[],ball=new T.Sphere()
  for(const group of cast.groups)group.traverse(o=>{
   if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||!o.frustumCulled||o.geometry.attributes.position.usage===T.DynamicDrawUsage)return
@@ -254,7 +254,7 @@ export async function openRoom(canvas,progress){
    // it once, and should land on a complete plate.
    const moved=!stance.equals(camera.matrixWorld),drifting=moved&&gliding&&!moving
    gliding=moved;stance.copy(camera.matrixWorld)
-   studied=!moving&&!drifting
+   studied=!moving&&!drifting;hurried=moving
    post.economy(moving);post.pace(tempo.share,drifting);post.detail(false)
    actors.token=revision+','+camera.matrixWorld.elements.join(',')+','+camera.fov
    post.frame(scene,settings,moving,seconds,actors);post.show(blend,seconds)

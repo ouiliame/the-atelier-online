@@ -34,8 +34,8 @@ export function occluder(){
    for(let i=y*width+from,end=y*width+to;i<=end;i++,z+=dx)if(z>depth[i])depth[i]=z
   }
  }
- // Room coordinates. An open view tests only the edges of the frame. A mirror looks up through the floor, so skip whatever
- // lies in or below its surface there.
+ // Room coordinates. An open view tests only the edges of the frame. A mirror looks up through the floor, so skip
+ // the floor itself and stand every wall on top of it.
  function draw(camera,mirror=false,open=false){
   const p=camera.projectionMatrix.elements,v=camera.matrixWorldInverse.elements
   for(let c=0;c<4;c++)for(let r=0;r<4;r++)m[c*4+r]=p[r]*v[c*4]+p[r+4]*v[c*4+1]+p[r+8]*v[c*4+2]+p[r+12]*v[c*4+3]
@@ -43,10 +43,10 @@ export function occluder(){
   if(open){tiles.fill(0);return}
   for(let f=0;f<count;f++){
    const o=f*9
-   if(mirror&&Math.min(faces[o+1],faces[o+4],faces[o+7])<.02)continue
+   if(mirror&&Math.max(faces[o+1],faces[o+4],faces[o+7])<.02)continue
    let n=0
    for(let j=0;j<3;j++){
-    const x=faces[o+j*3],y=faces[o+j*3+1],z=faces[o+j*3+2]
+    const x=faces[o+j*3],y=mirror?Math.max(0,faces[o+j*3+1]):faces[o+j*3+1],z=faces[o+j*3+2]
     X[j]=m[0]*x+m[4]*y+m[8]*z+m[12];Y[j]=m[1]*x+m[5]*y+m[9]*z+m[13];W[j]=m[3]*x+m[7]*y+m[11]*z+m[15]
    }
    if(X[0]>W[0]&&X[1]>W[1]&&X[2]>W[2]||X[0]<-W[0]&&X[1]<-W[1]&&X[2]<-W[2]||
