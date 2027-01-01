@@ -4,7 +4,7 @@
 import {area,assemble,crosses} from './shapes.js'
 import {line} from './unfinished.js'
 
-export const limits={parts:12,copies:24,pieces:72,tris:3200,name:32,purpose:100,wide:36,tall:45,bytes:6144,problems:8}
+export const limits={parts:12,copies:24,pieces:72,tris:3200,name:32,purpose:100,wide:30,tall:45,bytes:6144,problems:8}
 // color, roughness, metalness, surface, density in g/cm³, stock, workshop.
 // Families decide where a part is made and which shelf it comes from.
 export const palette={
@@ -133,8 +133,9 @@ const touching=(a,b,slack=.16)=>[0,1,2].every(q=>a.lo[q]<=b.hi[q]+slack&&b.lo[q]
 const cm=v=>Math.round(v*10)/10
 function solid(spec,say){
  // Try the finest curves first. The budget is ours to meet, not the author's.
- let built,detail=1
- for(;;detail-=.06){
+ // Check the coarsest first, so a hopeless design is built only once.
+ let built=assemble(spec.parts,.16,limits.tris),detail=1
+ if(built.tris<=limits.tris)for(;;detail-=.06){
   built=assemble(spec.parts,detail,limits.tris)
   if(built.tris<=limits.tris||detail<.2)break
  }

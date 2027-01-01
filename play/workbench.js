@@ -4,7 +4,7 @@
 import {act} from './lived-world.js'
 import {near} from '../viewer/game/town.js'
 import {clockInSF} from '../viewer/game/agent-day.js'
-import {around,craft,craftTurn,forgetMaker,fresh,settle,shelf,stock,wake,workshops} from './crafting.js'
+import {around,craft,craftTurn,forgetMaker,fresh,settle,shelf,stock,wake,working,workshops} from './crafting.js'
 import {guide} from './objects.js'
 import {starters} from './starters.js'
 import {earn,level} from './skills.js'
@@ -14,6 +14,7 @@ const HOUR=3600000
 const find=(s,id)=>s.profiles.find(p=>p.id===id)
 const state=s=>({...fresh(),...s.crafts,objects:s.objects||[]})
 function keep(s,{objects,...rest}){s.objects=objects;s.crafts=rest}
+export const atWork=(s,p)=>working(state(s),p.id)
 export const craftWake=s=>wake(state(s))
 export const craftRows=s=>[...(s.crafts?.seq?[['crafts',s.crafts]]:[]),...(s.objects||[]).map(o=>['object/'+o.id,o])]
 
@@ -21,7 +22,7 @@ const refuses=(p,q)=>p.blocked?.includes(q.id)||p.resident?.blocked?.includes(q.
 const settled=p=>!!p.place&&!p.trip
 function maker(s,p,now){
  const others=s.profiles.filter(q=>q!==p&&!q.human)
- return {id:p.id,name:p.name,place:settled(p)?p.place:null,free:!p.doing,levels:Object.fromEntries(Object.values(workshops).map(w=>[w.skill,level(p,w.skill)])),
+ return {id:p.id,name:p.name,place:settled(p)?p.place:null,free:!p.doing||working(state(s),p.id),levels:Object.fromEntries(Object.values(workshops).map(w=>[w.skill,level(p,w.skill)])),
   near:others.filter(q=>p.gid&&q.gid===p.gid&&near(p,q,now)).map(q=>({id:q.id,name:q.name,free:!q.doing})),
   shunned:others.filter(q=>refuses(p,q)||refuses(q,p)).map(q=>q.id)}
 }
@@ -41,6 +42,8 @@ function happened(s,events,source){
   if(e.kind==='gave')for(const q of known)record(s,q,e.at,'craft','Received '+name+' from '+p.name+'.',[p],source)
   if(e.kind==='made'&&o.need){
    const people=o.makers.map(m=>find(s,m.id)).filter(q=>q&&!q.human)
+   // Residents nearby look up from what they were doing and may say something.
+   for(const q of s.profiles)if(q.resident&&q!==p&&q.gid&&q.gid===p.gid&&!q.doing)q.resident.next=Math.min(q.resident.next,s.now+3500)
    for(const q of people){
     earn(s,q,workshops[o.need.stages.at(-1).place].skill,5,people.filter(r=>r!==q),e.at)
     if(q!==p)record(s,q,e.at,'craft',p.name+' finished '+name+', which you worked on.',[p],source)
@@ -76,13 +79,14 @@ export function making(s,p,body,now,source='visit'){
   break
  }
  const mine=around(state(s),maker(s,p,now),now)
- return {ok:true,id:o.id,...(stint&&{until:stint.end}),things:{holding:mine.holding,here:mine.here,bench:mine.bench}}
+ return {ok:true,id:o.id,...(stint&&{until:stint.end}),next:mine.next,things:{holding:mine.holding,here:mine.here,bench:mine.bench}}
 }
 export const things=(s,p,now)=>p.human||!p.place||p.doing?.id==='meditate'?undefined:around(state(s),maker(s,p,now),now)
 
 const seed=text=>{let x=2166136261;for(const c of text)x=Math.imul(x^c.charCodeAt(0),16777619);return (x^x>>>15)>>>0}
 export function makingTurn(s,p,now){
  const r=p.resident
+ if(r&&atWork(s,p))return {action:'wait',delay:20000}
  if(!r||!settled(p)||p.place==='entry'||p.doing||r.hereUntil>now||now-r.arrived<12000)return
  const busy=s.plans.some(v=>v.gid===p.gid)||s.projects.some(q=>q.gid===p.gid&&!q.completedAt)
  if(busy&&!s.objects.some(o=>o.where.who===p.id))return

@@ -308,7 +308,7 @@ function signals(view) {
     project:[view.projects,w.project],
     club:[view.clubs,view.programs],
     unfinished:[w.unfinished?.here,w.unfinished?.news],
-    things:[w.things?.holding,w.things?.offer,w.things?.here,w.things?.bench],
+    things:[w.things?.news,w.things?.holding,w.things?.offer,w.things?.here,w.things?.bench],
     friends:[view.friends,view.incoming,view.outgoing],
     body:[w.body,view.skills],
     surroundings:[w.sounds,w.sights,w.nearbyPlaces,w.onDisplay,w.objects?.map(o => [o.id,o.state])]

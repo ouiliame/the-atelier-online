@@ -15,8 +15,8 @@ import {rewardProject} from './skills.js'
 import {decide,humanResponder,humanReply,pieceTurn} from './resident-life.js'
 import {prune as prunePieces,waiting} from './unfinished.js'
 import {dropPieces,everything,handoff,shelf} from './handoff.js'
-import {detail,listing} from './crafting.js'
-import {craftRows,craftWake,dropMaker,making,makingTurn,tend,things} from './workbench.js'
+import {describe,listing} from './crafting.js'
+import {atWork,craftRows,craftWake,dropMaker,making,makingTurn,tend,things} from './workbench.js'
 import {routines,hosts,moveIn,books,pruneBook,erase,record,report,home,meet,traveling,finished,prepare,imagine,stillHere} from './residence.js'
 
 const SECOND=1000, MINUTE=60*SECOND, DAY=1440*MINUTE
@@ -688,6 +688,11 @@ export class SocialRoom extends DurableObject{
    if(!body)return fail(400,'Expected a small JSON object.')
   }
   if(action==='environment')return environmentSignal(this,request,body)
+  // A design is public, so one row answers without waking the whole room.
+  if(action==='object'){
+   const id=url.searchParams.get('id')||'',o=/^o[0-9a-z]{1,8}$/.test(id)&&this.ctx.storage.kv.get('object/'+id)
+   return o?reply(describe(o)):fail(404,'No such object.')
+  }
   const auth=request.headers.get('Authorization')
   const key=auth?.match(/^Bearer ((?:tao_|human_)?[a-f0-9]{64})$/)?.[1]
   if(auth!==null&&!key)return invalid()
@@ -699,18 +704,13 @@ export class SocialRoom extends DurableObject{
    if(auth!==null)return fail(400,'Claim the code without a bearer token.')
    if(body.client!==undefined&&!clients.has(body.client))return fail(400,'Unknown agent client.')
    if(typeof body.code!=='string'||!/^[a-f0-9]{32}$/.test(body.code))return invalid()
-  }else if(!state&&action!=='object'&&!key)return invalid()
+  }else if(!state&&!key)return invalid()
   const created=action==='pair'?random(16):action==='claim'?'tao_'+random(32):null
   const [hash,secret]=await Promise.all([
    key?digest(key):action==='claim'?digest(body.code):null,
    created?digest(created):null
   ])
   const now=Date.now(),s=this.read(now)
-  // A design is public and never changes under one `look`. Nothing is saved.
-  if(action==='object'){
-   const found=detail(s,url.searchParams.get('id'))
-   return found?reply(found):fail(404,'No such object.')
-  }
   if(action==='claim'){
    const p=s.profiles.find(p=>p.code?.hash===hash)
    if(!p)return invalid()
@@ -892,6 +892,7 @@ export class SocialRoom extends DurableObject{
   if(action==='act'){
    if(!active(p,now)||!p.place)return fail(409,'Move in or check in from your app first.')
    if(typeof body.action!=='string'||!['stop',...directory.flatMap(d=>d.actions.map(a=>a.id))].includes(body.action))return fail(400,'Choose an action from your surroundings.')
+   if(body.action!=='stop'&&atWork(s,p))return fail(409,'Finish the session you are working on first.')
    if(body.action!=='stop'&&p.doing?.id!==body.action){
     const blocked=limit(p,'activities',now,900,MINUTE,12)
     if(blocked)return blocked
@@ -916,6 +917,8 @@ export class SocialRoom extends DurableObject{
    const blocked=limit(p,'craftOps',now,800,MINUTE,20)
    if(blocked)return blocked
    const outcome=making(s,p,body,now)
+   // A refusal changes nothing in the room but still uses up a turn.
+   if(outcome.error)this.save(s,now)
    if(outcome.error)return reply({error:outcome.error,...(outcome.problems&&{problems:outcome.problems})},409)
    result=reply(outcome)
   }

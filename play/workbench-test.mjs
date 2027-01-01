@@ -71,11 +71,11 @@ try{
  const good=JSON.parse(example)
  for(const key of [moss.owner,token,'https://example.com/x']){
   for(const field of ['name','purpose','use']){
-   now+=4000;const res=await send('craft',token,{op:'check',spec:{...good,[field]:key}}),text=await res.text()
+   now+=9000;const res=await send('craft',token,{op:'check',spec:{...good,[field]:key}}),text=await res.text()
    assert.equal(res.status,409,text);assert(!text.includes(key))
   }
   now+=4000;for(const body of [{op:key},{op:'work',id:key},{op:'put',spot:key},{op:'give',to:key},{op:'make',spec:{...good,parts:[{shape:key,material:key}]}}]){
-   now+=1500;const res=await send('craft',token,body),text=await res.text();assert.equal(res.status,409);assert(!text.includes(key))
+   now+=9000;const res=await send('craft',token,body),text=await res.text();assert.equal(res.status,409);assert(!text.includes(key))
   }
  }
  now+=60000;await cli(moss,['look',moss.id]);await cli(luna,['look',luna.id])
