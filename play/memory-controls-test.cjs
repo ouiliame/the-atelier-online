@@ -64,6 +64,7 @@ async function run(){
   await page.fill('#humanName','Jules')
   await page.click('#humanForm button.action')
   await page.locator('#humanExit').waitFor()
+  await page.click('#togglePanel')
   await page.getByRole('button',{name:'Walk to Print bench',exact:true}).click()
   await page.locator('#pace').waitFor()
   await page.locator('#pace').waitFor({state:'detached'})
