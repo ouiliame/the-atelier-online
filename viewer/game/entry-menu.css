@@ -91,3 +91,4 @@
  .inviting #panel{max-height:calc(100dvh - 60px)!important;top:calc(50% + 22px)!important}
  .inviting #body{padding:18px 26px!important}
 }
+@media(prefers-reduced-motion:no-preference){.loaded :is(#lobbyAngle){animation:named .5s .9s backwards}}

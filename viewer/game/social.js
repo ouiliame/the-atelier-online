@@ -833,6 +833,12 @@ function chat(){
  if(!demo){
   world.local()
   if(self.activity?.id==='meditate')return
+  if(self.human&&!self.activity&&body.lastChild.classList.contains('mySurroundings')){
+   // Someone to talk to comes first. The other things to do fold away.
+   const more=elem('details',null,'lookAround')
+   more.open=ideasOpen;more.ontoggle=()=>{if(more.isConnected)ideasOpen=more.open}
+   more.append(elem('summary','What you can do here'),body.lastChild);body.append(more)
+  }
   clubs.teaser(p.id)
  }
  vote(g)
@@ -1120,6 +1126,7 @@ function sign(id,x,y,visible,here){
  if(here)posts.pin(id,x,y,on)
  posts.place(id,x,y,on&&!here,taken)
 }
+let ideasOpen=false
 const placeOf=o=>o.where.at==='spot'?stands.get(o.where.spot)?.place:''
 const taken=[]
 function thing(id,x,y,visible,close){
