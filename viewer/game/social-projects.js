@@ -123,7 +123,7 @@ function planningBoard(parent){
  }
  kit.flush()
  const paper=graphic(1536,694)
- const front=new T.Mesh(new T.PlaneGeometry(2.603,1.18),new T.MeshStandardMaterial({map:paper.texture,roughness:.48,emissiveMap:paper.texture,emissive:0x464536}))
+ const front=new T.Mesh(new T.PlaneGeometry(2.603,1.18),new T.MeshStandardMaterial({map:paper.texture,color:0x8d8a82,roughness:.72,emissiveMap:paper.texture,emissive:0x0c0b09}))
  front.position.z=.021
  frame.add(front)
  const prompts=byPlace.get('conference').prompts

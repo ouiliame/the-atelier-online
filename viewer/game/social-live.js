@@ -6,7 +6,7 @@ import {solar} from '../../atelier/viewer/solar.js'
 const sky={clear:'clear',cloudy:'overcast',fog:'marine',rain:'rain',storm:'squall',snow:'overcast'}
 const active=(signal,now)=>signal&&(!signal.expires||signal.expires>now)?signal:null
 export function studioSky(env,now){
- return {...solarTime(now),air:sky[env?.weather?.kind],off:active(env?.lights,now)?.on===false}
+ return {...solarTime(now),air:env?.weather?.broken&&['clear','cloudy'].includes(env.weather.kind)?'broken':sky[env?.weather?.kind],off:active(env?.lights,now)?.on===false}
 }
 
 const cloud='M7 18a5 5 0 0 1-.5-10A6.5 6.5 0 0 1 19 10a4 4 0 0 1-1 8H7Z'

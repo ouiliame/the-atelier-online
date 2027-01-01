@@ -4,6 +4,7 @@
 import * as T from 'three'
 import {openSocial} from './social-scene.js'
 import {planTrip} from './town.js'
+import {conditions} from '../../atelier/viewer/weather.js'
 import {starters} from '../../play/starters.js'
 import {readSpec} from '../../play/objects.js'
 import {anchors,benches} from './crafted.js'
@@ -33,7 +34,24 @@ const views={
  press:[[17.2,1.75,-13.9],[21.1,.95,-17.1],56],
  agents:[[21.05,1.5,-14.75],[19.6,1.2,-16.7],46],
  hands:[[23.4,1.5,-4.6],[23.3,.95,-2.9],50],
- face:[[21,1.62,-16],[19.9,1.5,-16.2],30]
+ face:[[21,1.62,-16],[19.9,1.5,-16.2],30],
+ // Close views of the smaller corners.
+ piano:[[15.6,1.6,-6.1],[13.2,1.15,-3.4],58],
+ easel:[[10.6,1.6,-6.4],[8.7,1.25,-3.8],54],
+ conference:[[4.1,1.6,-2.75],[1.6,1.05,-.9],62],
+ bench:[[19.4,1.6,-15.2],[21.4,.95,-17.3],52],
+ lounge:[[44.2,1.35,-15.7],[46.4,.35,-18.2],54]
+}
+// ?look=sky frames the sky itself: toward the evening sun, away from it, and
+// through the sink, tea and west windows. ?sky=layered pins one of its recipes.
+if(query.get('look')==='sky'){
+ for(const k of Object.keys(views))if(k!=='sink'&&k!=='tea')delete views[k]
+ Object.assign(views,{
+  sunward:[[24.5,14,-60],[21,29,-110],60],
+  away:[[24.5,60,60],[24.5,76,110],60],
+  basin:[[22.8,1.62,-12.5],[22.7,1.86,-13.9],58],
+  west:[[1.6,1.6,-14.6],[-1,1.86,-15],56]
+ })
 }
 // Close views of handmade things. ?crafted fills the room with the starters.
 const crafted=new URLSearchParams(location.search).has('crafted')
@@ -98,7 +116,8 @@ const cast=[
  person('g','Wren',6,'tea',0),person('h','Sol',7,'salon',0)
 ]
 const air=query.get('air')||'cloudy'
-const weather={weather:{condition:air,weather:air,source:'bridge',temperatureC:13},lights:{on:true}}
+if(query.get('sky'))for(const c of Object.values(conditions))c.sky=query.get('sky')
+const weather={weather:{...(query.get('air')&&{kind:air}),condition:air,weather:air,source:'bridge',temperatureC:13},lights:{on:true}}
 const stats=rows=>{
  const q=(k,x)=>rows.map(r=>r[k]).sort((a,b)=>a-b)[Math.min(rows.length-1,Math.floor(rows.length*x))]
  return {frames:rows.length,p50:+q('ms',.5).toFixed(2),p95:+q('ms',.95).toFixed(2),max:+q('ms',1).toFixed(2),
@@ -126,7 +145,7 @@ window.bench={
   return out
  },
  loaded,views:Object.keys(views),
- async ready(){await warm(20);await settle(2500);await warm(30);return true},
+ async ready(){await warm(20);await settle(2500);await warm(query.get('look')?700:30);return true},
  world:()=>sceneRoot,THREE:T,anchors,benches,
  // Put the cast to work, to see hands and props beside the furniture.
  busy(rows){for(const [i,[place,slot,id]] of rows.entries())Object.assign(people[i],{place,slot,activity:{id,start:Date.now()-4000,end:Date.now()+6e4}});sync()},

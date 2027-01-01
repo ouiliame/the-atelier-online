@@ -165,7 +165,9 @@ export async function readSFWeather(now,fetcher=fetch){
  const measured=at<=now+MINUTE&&at>=now-90*MINUTE&&sensor?.unitCode==='wmoUnit:degC'&&
   sensor.qualityControl!=='X'&&temperature(sensor.value)
  const temp=measured?sensor.value:f.temperatureUnit==='C'?f.temperature:null
- return {source:'nws',kind,temperatureC:temperature(temp)?Math.round(temp*10)/10:null,at:now,
+ // Most San Francisco cloud has gaps. Say so, and the sky can show them.
+ const gaps=/partly|mostly cloudy|chance/i.test(f.shortForecast)&&kind!=='fog'
+ return {source:'nws',kind,...(gaps&&{broken:true}),temperatureC:temperature(temp)?Math.round(temp*10)/10:null,at:now,
   observedAt:measured?at:null,forecastAt:Date.parse(f.startTime),forecastUntil:Date.parse(f.endTime)}
 }
 
