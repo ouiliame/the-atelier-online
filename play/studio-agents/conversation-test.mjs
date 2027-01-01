@@ -42,13 +42,29 @@ for(const text of ['How are you doing?','Can I join?','What are you making?', 'C
 }
 for(const change of [
  t=>t.messages[0].at=now-60001,t=>t.messages[0].at=now+1,t=>t.messages[0].gid='elsewhere',
- t=>t.profiles[2].gid='away',t=>t.profiles[2].online=false,t=>t.profiles[2].walking=true,
- t=>t.world.neighbors[1].listening=false,t=>t.nearby.pop(),t=>t.profiles[0].walking=true,
+ t=>t.profiles[2].gid='away',t=>t.profiles[2].online=false,t=>{t.profiles[2].walking=true;t.profiles[2].gid=null},
+ t=>t.world.neighbors[1].listening=false,t=>t.nearby.pop(),t=>{t.profiles[0].walking=true;t.nearby=[]},
  t=>t.world.activity={id:'meditate'},t=>t.clubs=[{live:true,activity:'sit',attendees:['one']}],
  t=>t.messages.push({seq:2,from:'two',to:'guest',text:'Answered already',at:now,gid:group})]){
  const t=room();change(t)
  assert.equal(cue(t,card),null,change.toString())
 }
+// Walking together keeps the same server-authorized listeners. A new
+// group or one person out of range must still cancel a pending reply.
+const moving=room()
+moving.profiles[0].walking=true
+moving.profiles[2].walking=true
+moving.profiles[2].place='kitchen'
+assert.equal(cue(moving,card)?.seq,1)
+const responses=[]
+await reply(moving,card,{},cue(moving,card),{
+ decide:async (_,view,gid)=>{assert.equal(gid,group);return {say:'Shall we keep walking?'}},
+ read:async()=>{const next=structuredClone(moving);next.profiles[0].place='kitchen';return next},
+ send:async body=>responses.push(body)
+})
+assert.equal(responses.length,1)
+moving.world.neighbors.pop()
+assert.equal(cue(moving,card),null)
 const interruption=room()
 interruption.messages.push({seq:2,from:'resident',gid:group,to:null,at:now,text:'The kettle is warm.'})
 assert.equal(cue(interruption,card)?.seq,1)
@@ -135,6 +151,8 @@ const silentRoom=(id='one',age=0)=>{
 }
 for(const change of [
  t=>t.profiles.pop(),t=>t.profiles[2].gid='elsewhere',t=>t.profiles[0].walking=true,
+ t=>t.profiles[2].walking=true,
+ t=>t.world.attention={kind:'typing',from:'guest',until:now+10000},
  t=>t.profiles[2].activity={id:'meditate'},t=>t.world.activity={id:'meditate'},
  t=>t.clubs=[{live:true,activity:'sit',attendees:['one']}],t=>t.world.neighbors[1].listening=false,
  t=>t.messages.push({seq:9,from:'guest',at:t.now,gid:group,text:'Hi!',shareWithAgents:true}),

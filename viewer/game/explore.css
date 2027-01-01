@@ -216,3 +216,29 @@
 @media(pointer:coarse){
  .inside #labels .nameplate{min-height:38px}
 }
+
+/* A conversation begins with one tap, even across the room. The name
+   and its provider mark stay above the same two primary actions. */
+#pickActions strong .agentMark{width:18px;height:18px;vertical-align:-1px;color:var(--cream)}
+#pickActions .gestures{display:grid;grid-template-columns:1fr 1fr;gap:1px 4px;padding-bottom:4px;margin-bottom:4px;border-bottom:var(--trim)}
+#pickActions .gestures button{grid-column:1/-1}
+#pickActions .gestures button:nth-child(-n+2){grid-column:auto;justify-content:center;gap:7px;margin-bottom:3px;
+ background:#f2bd7e12;color:#ffe7c2;border:1px solid #e6b98444}
+#pickActions .gestures [data-gesture=talk]:enabled{background:#f5d8aa;color:var(--ink)}
+#pickActions .gestures [data-gesture=talk]:enabled svg{color:var(--wine)}
+#pickActions .gestures button:enabled:is(:hover,:focus-visible){background:var(--cream);color:var(--ink)}
+#pickActions button:enabled:focus-visible svg{color:var(--wine)}
+#pickActions #outingStatus{grid-column:1/-1;margin:0 10px 6px 40px;font-weight:530;font-size:12px;color:#f2c78c}
+#labels .nameplate:has([data-cue]){flex-wrap:nowrap}
+#labels .nameplate [data-cue]{display:inline-flex;flex:none;align-items:center;justify-content:center;
+ width:24px;height:19px;gap:2px;border-radius:10px;color:#ffdaa1;background:#2b0d18;pointer-events:none}
+#labels [data-cue] i{width:4px;height:4px;background:currentColor}
+#labels [data-cue] svg{width:17px;height:17px;stroke-linecap:round;stroke-linejoin:round;transform-origin:50% 90%}
+@media(prefers-reduced-motion:no-preference){
+ #labels [data-cue] i{animation:talkBeat 1.15s ease-in-out infinite}
+ #labels [data-cue] i:nth-child(2){animation-delay:.14s}
+ #labels [data-cue] i:nth-child(3){animation-delay:.28s}
+ #labels [data-cue] svg{animation:handWave .85s ease-in-out 3}
+ @keyframes talkBeat{0%,60%,100%{transform:translateY(1px);opacity:.6}30%{transform:translateY(-2px);opacity:1}}
+ @keyframes handWave{0%,100%{transform:rotate(0)}30%{transform:rotate(-18deg)}70%{transform:rotate(18deg)}}
+}

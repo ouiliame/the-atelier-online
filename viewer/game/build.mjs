@@ -72,7 +72,7 @@ put('play.html',read('index.html').replace('<!--preload-->',[irradiance,...pages
 const social=(await bundle('social.js')).outputFiles[0].contents
 const socialHash=createHash('sha256').update(social).digest('hex').slice(0,12)
 put('rooms.js',social)
-const styles=['social.css','owner-hud.css','entry-menu.css','studio-events.css','explore.css','agent-marks.css','minimap.css','needs.css'].map(read).join('\n')
+const styles=['social.css','owner-hud.css','entry-menu.css','studio-events.css','explore.css','agent-marks.css','minimap.css','needs.css','continuity.css'].map(read).join('\n')
 put('rooms.html',read('social.html').replace('</head>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/touch.png"></head>').replace('/*design*/',()=>styles).replace('rooms.js','rooms.js?v='+socialHash).replace('<!--libraries-->',()=>'<script type="text/plain" id="credits">'+licenses+'</script>'))
 copyFileSync(resolve(out,'rooms.html'),resolve(out,'index.html'))
 for(const [size,file] of [[180,'touch.png'],[192,'icon-192.png'],[512,'icon-512.png']]){

@@ -2,7 +2,7 @@
 // Guests keep their actual rig across changes of seat, room and group.
 import * as T from 'three'
 import {openRoom} from './room.js'
-import {places,positionAt,hearing,near,faceCounter} from './town.js'
+import {places,positionAt,hearing,conversationRange,near,faceCounter} from './town.js'
 import {socialCamera,lobbyDirector} from './social-camera.js'
 import {forProjector} from './live-show.js'
 import {projectArt} from './social-projects.js'
@@ -82,7 +82,7 @@ function settle(r,start,u){
 }
 
 function close(a,b){
- return a!==b&&!a.walking&&!b.walking&&a.p.place===b.p.place&&a.p.place!=='entry'&&range(a.root.position,b.root.position)<=hearing
+ return a!==b&&!a.walking&&!b.walking&&a.p.place===b.p.place&&a.p.place!=='entry'&&range(a.root.position,b.root.position)<=(a.p.gid&&a.p.gid===b.p.gid?conversationRange:hearing)
 }
 const chance=(slot,seed)=>{const x=sin(slot*127.1+seed*311.7)*43758.5453;return x-Math.floor(x)}
 const eyeLine={idle:1.6,work:1.22,sit:1.22,meditate:.78}
@@ -185,6 +185,12 @@ const absorbed=new Set(['meditate','tea','coffee','cookie','snack','read','sketc
 function pose(g,now,time,dt,all,quiet){
  const {root,p}=g,r=g.actor.tagRig
  const dest=g.local||positionAt(p,now)
+ if(dest&&!p.human&&p.roam&&!p.trip&&!quiet&&g.pose&&range(dest,root.position)<4){
+  const gap=range(dest,root.position),u=1-Math.exp(-dt*8)
+  dest.x=root.position.x+(dest.x-root.position.x)*u
+  dest.z=root.position.z+(dest.z-root.position.z)*u
+  if(gap>.09){dest.walking=true;dest.pose='walk'}
+ }
  if(!dest){root.visible=g.book.visible=false;return}
  root.visible=true
  const old=g.pose,t=time+g.phase,gap=range(dest,root.position)
@@ -204,6 +210,11 @@ function pose(g,now,time,dt,all,quiet){
   const speed=old?min(2.5,gap*blend/dt):0
   g.actor.animate(t,dt,quiet,speed>.1&&!seated?'walk':g.pose,speed,time-g.talk<g.length,g.local?null:session,now)
   return
+ }
+ if(!g.walking&&g.p.engaged&&!active&&dest.pose==='idle'){
+  const listener=all.get(g.p.engaged)
+  if(listener&&range(listener.root.position,dest)<6)
+   dest.yaw=atan2(listener.root.position.x-dest.x,listener.root.position.z-dest.z)
  }
  if(!g.walking&&g.p.place==='kitchen'&&g.club?.endsAt>now&&!g.p.activity)faceCounter(dest)
  const changed=old!==dest.pose||active!==g.active
@@ -357,6 +368,8 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
      turn:0,listen:0,wave:ready?time:-100,talk:-100,look:-100,length:0}
     members.set(p.id,g)
    }
+   if(p.waved&&p.waved!==g.p?.waved){g.wave=time;g.warm=true;g.look=time;g.peer=me}
+   if(p.engaged&&g.p?.engaged!==p.engaged){g.peer=p.engaged;g.look=time}
    g.p=p
    g.club=clubs.find(c=>c.live&&c.place===p.place&&c.attendees.includes(p.id))
   }

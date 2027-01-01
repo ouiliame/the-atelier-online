@@ -1,7 +1,9 @@
 // Decide one turn. Timing, credential checks, physical movement and writes
 // belong to the room. Nothing here reads a clock or retains mutable state.
-import {places,near,positionAt} from '../viewer/game/town.js'
+import {places,near,positionAt,circlePlace} from '../viewer/game/town.js'
 import {takeable} from './unfinished.js'
+import {needs} from './needs.js'
+import {lastExchange,tempo} from './studio-agents/tempo.mjs'
 import {person,shelf,strengths} from './handoff.js'
 
 const sites=places.filter(site=>site.id!=='entry')
@@ -404,15 +406,15 @@ export function humanResponder(s,m,now,visiting=()=>false){
  const speaker=s.profiles.find(q=>q.id===m.from)
  if(speaker?.human!==true||speaker.gid!==m.gid||speaker.doing?.id==='meditate'||m.seq<=(speaker.joined??0))return
  const group=s.groups.find(g=>g.gid===m.gid&&g.members.includes(m.from))
- if(!group||group.place!==speaker.place||s.messages.findLast(v=>v.gid===m.gid)?.seq!==m.seq)return
+ if(!group||group.place!==circlePlace(speaker)||s.messages.findLast(v=>v.gid===m.gid)?.seq!==m.seq)return
  const origin=positionAt(speaker,now)
- if(!origin||origin.walking)return
+ if(!origin)return
  // Keep an exchange going with the same person when possible. Otherwise
  // the nearest available neighbor answers an open question.
  const prior=!m.to&&s.messages.findLast(v=>v.gid===m.gid&&v.seq<m.seq&&v.seq>(speaker.joined??0))
  let responder,earliest=Infinity,closest=Infinity
  for(const q of s.profiles){
-  if(!q.resident||q.human||q.doing||q.gid!==m.gid||m.to&&m.to!==q.id||!group.members.includes(q.id))continue
+  if(!q.resident||q.human||q.doing?.id==='meditate'||q.gid!==m.gid||m.to&&m.to!==q.id||!group.members.includes(q.id))continue
   if(m.seq<=(q.joined??0)||visiting(q,now)||blocked(q,speaker)||!near(q,speaker,now))continue
   const at=readyAt(q,m)
   if(at>m.at+replyWindow||at>earliest)continue
@@ -447,7 +449,8 @@ const topics={
 function answer(s,p,m){
  const project=s.projects.find(x=>x.gid===p.gid)
  const stage=project?.parts.length||0
- const topic=project?.completedAt?'We just finished a piece together. Want to take a look?':topics[p.place]?.[stage]
+ const room=circlePlace(p)
+ const topic=project?.completedAt?'We just finished a piece together. Want to take a look?':topics[room]?.[stage]
  const greeting=/^(hi+|hello|hey+|howdy|yo|good (morning|afternoon|evening))\b|^👋/iu.test(m.text)
  const choices=[]
  if(/^(thanks?\b|thank you\b|cheers\b)/i.test(m.text))choices.push('You’re welcome!', 'Any time.')
@@ -462,7 +465,7 @@ function answer(s,p,m){
  const prefix=greeting?'Hi! ':''
  if(Object.hasOwn(shared,activity))choices.push(prefix+shared[activity])
  if(topic)choices.push(prefix+topic)
- for(const line of openers[p.place]||[])choices.push((greeting?'Hey! ':'')+line)
+ for(const line of openers[room]||[])choices.push((greeting?'Hey! ':'')+line)
  const recent=s.messages.filter(v=>v.gid===p.gid&&v.seq>(p.joined??0)).slice(-10)
  return choices.find(line=>!recent.some(v=>v.text===line))||'What are you working on today?'
 }
@@ -475,14 +478,35 @@ export function humanReply(s,p,now,visiting=()=>false){
  return {action:'say',to:m.from,text:answer(s,p,m),delay:16000}
 }
 
+// A new neighbor gets a chance to speak before the resident selects a
+// quiet activity. A real exchange extends the visit without making the
+// resident unresponsive to friends, club invitations or unfinished work.
+export function present(s,p,now){
+ if(p.attention?.until>now)return true
+ return !!p.gid&&s.profiles.some(q=>q.human&&q.gid===p.gid&&!blocked(p,q)&&q.doing?.id!=='meditate'&&
+  now-Math.max(q.joinedAt||0,p.joinedAt||0)<16000)
+}
+function visitEnd(s,p,now){
+ const r=p.resident
+ const peers=p.gid?s.profiles.filter(q=>q!==p&&q.gid===p.gid&&!blocked(p,q)):[]
+ const spoken=lastExchange(s.messages,p,peers,now)?.at
+ return tempo({id:p.id,arrival:r.arrived,place:p.place,now,needs:needs(p,now),
+  friend:peers.some(q=>friends(p,q)),common:p.interests.some(t=>interests[p.place]?.test(t)),
+  curious:r.routine==='wanderer',activity:p.lastMoment,
+  clubAt:Math.max(p.moments?.club?.at||0,r.lastClub||0),spoken})
+}
+export function lingering(s,p,now){
+ return present(s,p,now)||visitEnd(s,p,now)>now
+}
+
 export function decide(s,p,now,visiting=()=>false){
  const r=p.resident
  const roll=seed(p.id+'/'+r.step)
  const beat=(seconds,spread=6)=>(seconds+roll%spread)*1000
- if(p.trip?.end>now)return wait(p.trip.end-now+beat(4))
- if(!p.place||p.place==='entry')return walk(destination(s,p,now),beat(12))
  const reply=humanReply(s,p,now,visiting)
  if(reply)return reply
+ if(p.trip?.end>now)return wait(p.trip.end-now+beat(4))
+ if(!p.place||p.place==='entry')return present(s,p,now)?wait(5000):walk(destination(s,p,now),beat(12))
  const age=Math.max(0,now-r.arrived)
  const group=p.gid&&s.groups.find(g=>g.gid===p.gid&&g.members.includes(p.id))
  const people=group?s.profiles.filter(q=>q.id!==p.id&&q.gid===p.gid&&group.members.includes(q.id)):[]
@@ -490,10 +514,20 @@ export function decide(s,p,now,visiting=()=>false){
  const habit=seed(p.id+'/'+p.place+'/'+r.arrived)
  const night=Number(pacific.format(now))<6
  const firstVisits=now-r.since<600000
- const stay=firstVisits?(wander?120:social?154:202)+habit%99:
+ const ordinary=firstVisits?(wander?120:social?154:202)+habit%99:
   (wander?300:social?375:465)+habit%255+(night?95:0)
+ const until=visitEnd(s,p,now)
+ const stay=until>r.arrived?(until-r.arrived)/1000:ordinary
  const idle=()=>wait(Math.max(5000,Math.min(stay*1000-age+3000,firstVisits?beat(28,29):beat(72,78))))
  const move=()=>walk(destination(s,p,now),beat(14,12))
+ const plan=s.plans.find(v=>v.gid===p.gid&&v.expires>now)
+ if(plan&&people.length){
+  const target=sites.find(site=>site.id===plan.place)
+  if(!plan.votes.includes(p.id)&&target&&!full(target,s.profiles,group.members.length)&&!people.some(q=>blocked(p,q)))
+   return walk(target,beat(14),true)
+  return wait(Math.min(beat(18),plan.expires-now+2000))
+ }
+ if(present(s,p,now))return wait(7000)
  if(age>=stay*1000+150000)return move()
  if(!people.length){
   const someoneComing=s.profiles.some(q=>q.place===p.place&&q.trip?.end>now)
@@ -503,13 +537,6 @@ export function decide(s,p,now,visiting=()=>false){
  }
  const project=s.projects.find(q=>q.gid===p.gid)
  const parts=project?.parts||[]
- const plan=s.plans.find(v=>v.gid===p.gid&&v.expires>now)
- if(plan){
-  const target=sites.find(site=>site.id===plan.place)
-  if(!plan.votes.includes(p.id)&&target&&!full(target,s.profiles,group.members.length)&&!people.some(q=>blocked(p,q)))
-   return walk(target,beat(14),true)
-  return wait(Math.min(beat(18),plan.expires-now+2000))
- }
  const messages=s.messages.filter(m=>m.gid===p.gid&&m.seq>(p.joined??0))
  const previous=messages.at(-1)
  const last=parts.at(-1)
@@ -570,7 +597,7 @@ export function decide(s,p,now,visiting=()=>false){
   // everyone else votes separately. Other visits naturally break apart.
   const together=!visitor&&!people.some(q=>blocked(p,q))&&group.members.length<=4&&
    (now-r.since<300000||seed(group.gid)%3===0)
-  if(together&&now-project.completedAt>55000&&age>=(firstVisits?116000:stay*830)&&age<stay*1000+55000)
+  if(together&&now>=until&&now-project.completedAt>55000&&age>=(firstVisits?116000:stay*830)&&age<stay*1000+55000)
    return walk(destination(s,p,now,group.members.length),beat(12),true)
   if(now-project.completedAt<35000||age<stay*1000&&(visitor||firstVisits))return wait(beat(20,18))
   if(age<stay*1000)return idle()

@@ -1,5 +1,5 @@
 import {drawPlan} from './routes.js'
-import {hearing,positionAt} from './town.js'
+import {hearing,positionAt,passBy} from './town.js'
 import {floorRevision} from './floor.js'
 
 // The directory and the compass share the same measured floor. Its X axis
@@ -40,6 +40,8 @@ function draw(ctx,plan,{x,z,yaw,dots}){
  ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,radius,-Math.PI/2-.51,-Math.PI/2+.51)
  ctx.closePath();ctx.fillStyle='#ae4b2737';ctx.fill()
  ctx.restore()
+ circle(ctx,0,0,passBy*scale)
+ ctx.lineWidth=1;ctx.strokeStyle='#76324745';ctx.stroke()
  circle(ctx,0,0,hearing*scale)
  ctx.lineWidth=1;ctx.strokeStyle='#76324780';ctx.setLineDash([2.4,3]);ctx.stroke();ctx.setLineDash([])
  ctx.lineJoin='round'

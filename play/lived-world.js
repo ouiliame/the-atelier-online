@@ -272,6 +272,10 @@ export function observe(s,p,now){
    ...needs(p,now)}}
  const unfinished=noticing(s,p,now)
  if(unfinished)view.unfinished=unfinished
+ for(const q of s.profiles)if(q!==p&&near(p,q,now)&&(!(p.roam||q.roam)||p.gid&&q.gid===p.gid)){
+  view.neighbors.push({id:q.id,name:q.name,...detail(pos,positionAt(q,now)),activity:q.doing?.id||null,
+   friend:p.links.includes(q.id)&&q.links.includes(p.id),listening:!silent(q)})
+ }
  if(walking)return view
  const gathering=s.clubs?.find(c=>c.place===p.place&&c.endsAt>now&&Object.hasOwn(c.since,p.id))
  if(gathering&&!silent(p)){
@@ -300,10 +304,6 @@ export function observe(s,p,now){
    view.sounds.push(p.place==='music'?'Live piano':'A piano playing '+notes.direction+', about '+Math.round(notes.distance)+' m away')
    if(p.place!=='music')view.music={place:'music',...notes}
   }
- }
- for(const q of s.profiles)if(q!==p&&near(p,q,now)&&(!(p.roam||q.roam)||p.gid&&q.gid===p.gid)){
-  view.neighbors.push({id:q.id,name:q.name,...detail(pos,positionAt(q,now)),activity:q.doing?.id||null,
-   friend:p.links.includes(q.id)&&q.links.includes(p.id),listening:!silent(q)})
  }
  for(const a of at(place.id)){
   const {option,state,station}=describe(s,p,a,now),t=target(station,a)

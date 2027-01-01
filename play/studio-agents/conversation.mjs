@@ -25,7 +25,9 @@ const themes=[
  [/^(hey+|hi+|yo|hello|howdy|good (morning|afternoon|evening))\b|^👋/iu,'meet you']
 ]
 const quiet=(s,p)=>p.activity?.id==='meditate'||s.clubs.some(c=>c.live&&c.activity==='sit'&&c.attendees.includes(p.id))
-const here=(s,me,p)=>p.online&&p.gid===me.gid&&p.place===me.place&&!p.trip&&!p.walking&&!quiet(s,p)&&
+// Authorization is in the current group and ears the room actually
+// reports. Companions can cross a zone boundary in mid-sentence.
+const here=(s,me,p)=>p.online&&p.gid===me.gid&&!quiet(s,p)&&
  (p===me||s.nearby.includes(p.id)&&s.world.neighbors.some(q=>q.id===p.id&&q.listening))
 
 // Each visitor polls independently. Prefer a named or recent speaker, then
@@ -77,13 +79,13 @@ export async function reply(s,card,m,turn,{decide,read,send}){
  if(!maySpeak(s,m)||m.pending===turn.seq&&s.now<m.retryAt)return 2
  const before=s.profiles.find(p=>p.id===s.me)
  const view=replyView(s,card,turn)
- const d=await decide(card,view)
+ const d=await decide(card,view,before.gid)
  m.retryAt=s.now+(m.pending===turn.seq?60000:8500)
  m.pending=turn.seq
  const text=screened(d?.say)
  if(!text)return 3
  const fresh=await read(),me=fresh.profiles.find(p=>p.id===fresh.me)
- if(fresh.me!==s.me||me?.gid!==before.gid||me.place!==before.place)return 2
+ if(fresh.me!==s.me||me?.gid!==before.gid)return 2
  const current=cue(fresh,card,m.answered)
  if(!maySpeak(fresh,m)||current?.seq!==turn.seq||current.from!==turn.from||current.human!==turn.human||
   replyView(fresh,card,current).question!==view.question)return 2
@@ -105,8 +107,11 @@ export function inConversation(s){
 }
 function availableGuest(s){
  const me=s.profiles.find(p=>p.id===s.me)
- if(me?.gid&&here(s,me,me)&&s.world.activity?.id!=='meditate')
-  return s.profiles.find(p=>p.human&&here(s,me,p))
+ if(!me?.gid||me.walking||me.trip||!here(s,me,me)||s.world.activity?.id==='meditate')return
+ const focus=s.world.attention
+ if(focus?.until>s.now&&focus.kind==='typing')return
+ const guests=s.profiles.filter(p=>p.human&&here(s,me,p)&&!p.walking&&!p.trip&&p.place===me.place)
+ return guests.find(q=>focus?.until>s.now&&q.id===focus.from)||guests[0]
 }
 
 // Returns true while the visitor should wait for the guest to settle in.
@@ -118,7 +123,9 @@ export async function welcome(s,card,m,cohort,{decide,read,send}){
  const {gid,id,place}=guest
  if(m.welcome?.gid!==gid||m.welcome.from!==id)m.welcome={gid,from:id,since:s.now}
  const age=s.now-m.welcome.since
- if(age<6000||age>10000)return age<14000
+ const signal=s.world.attention
+ const addressed=signal?.from===id&&signal.until>s.now&&['talk','wave','join','coffee'].includes(signal.kind)
+ if(age<(addressed?1200:6000)||age>10000)return age<14000
  for(const [key,until] of cohort)if(until<=s.now)cohort.delete(key)
  const silent=t=>!inConversation(t)&&!t.messages.some(x=>x.gid===gid&&x.at>=m.welcome.since)
  if(cohort.has(id)||!silent(s)||!maySpeak(s,m))return true

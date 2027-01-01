@@ -9,12 +9,12 @@ import {worldUI} from './world-ui.js'
 import {residenceUI} from './residence-ui.js'
 
 import {signals} from './social-live.js'
-import {places,byPlace,hearing,near} from './town.js'
+import {places,byPlace,hearing,passBy,near} from './town.js'
 import {floorMap} from './town-map.js'
 import {startVisit} from './visit.js'
 
 import {anchors as stands} from './crafted.js'
-import {exploration} from './explore.js'
+import {exploration,signalTag} from './explore.js'
 import {humanVisit,lookAround,lastSession} from './human-visit.js'
 import {freeWalk} from './free-walk.js'
 import {ownerLens} from './owner-lens.js'
@@ -100,8 +100,37 @@ function order(place,id,label){
   await refresh()
  })
 }
+// Following a person is tied to their server identity. No chat is sent on
+// approach, and an intervening walk or switch of visitor cancels the handoff.
+function gesture(kind,id,arrived=false){
+ const q=who(id),actor=live.me
+ if(!q?.online||!human)return
+ if(!arrived&&(kind==='talk'||kind==='join')&&q.walking){
+  intent={kind,id,actor,waiting:true,label:'Meeting '+q.name,arrives:q.trip?.end||live.now+20000}
+  actions.sync()
+  return
+ }
+ task(async()=>{
+  const result=await request('gesture',{kind,id,...(arrived&&{arrived:true})})
+  if(actor!==live.me)return
+  if(result.approaching)intent={kind,id,actor,label:'Meeting '+q.name,arrives:result.arrives}
+  await refresh()
+  if(result.approaching||actor!==live.me)return
+  if(kind==='talk'||kind==='join'){
+   if(!talkNow(kind==='talk'?id:''))notify('They’ve moved out of earshot.')
+  }else notify(({wave:'You waved to '+q.name+'.',coffee:'Coffee with '+q.name+' at the counter.',walk:q.name+' is walking with you.',stop:'You parted ways.'})[kind])
+ })
+}
 function resolveOrder(p){
  if(!intent)return
+ if(intent.kind){
+  const {id,kind,actor,arrives,waiting}=intent,q=who(id)
+  if(!q?.online||!p?.human||actor!==p.id||live.now>arrives+12000)return cancel()
+  if(busy||p.walking||waiting&&q.walking)return
+  cancel()
+  gesture(kind,id,!waiting)
+  return
+ }
  if(!p?.human||intent.actor!==p.id||p.place!==intent.place||p.roam||
     p.activity||live.now>intent.arrives+12000||p.trip&&p.trip.end!==intent.arrives)return cancel()
  if(busy||p.walking)return
@@ -116,7 +145,7 @@ window.addEventListener('keydown',e=>{
 },true)
 $('moveStick').addEventListener('pointerdown',cancel)
 const feelings=needsUI({$,who,clock,mine,likeness})
-const actions=exploration({$,needs:feelings.open,order,cancel,queued:()=>intent,scene:()=>scene,state,who,mine,label,walk,clubs,friends:pals,notify,openMap:map.open,
+const actions=exploration({$,gesture,needs:feelings.open,order,cancel,queued:()=>intent,scene:()=>scene,state,who,mine,label,walk,clubs,friends:pals,notify,openMap:map.open,
  enabled:()=>!!human&&online===true&&mine()?.human&&following===live.me&&!demo&&!entrance&&!watching,
  talk:to=>talkNow(to),profile:showProfile,thing:id=>openThing(id),
  run:(action,data)=>task(async()=>{
@@ -996,7 +1025,7 @@ function context(){
  if(!entrance)mount.title(watching?$('lensAction').textContent:$('title').textContent+'/'+(tracking?place:here()))
  // Proximity is the server's physical predicate. A room name, shared table
  // or an agent's reserved destination alone is not evidence of an encounter.
- const nearby=tracking?.gid&&!tracking.walking?local.filter(p=>p.gid===tracking.gid&&!p.walking&&near(tracking,p,s.now)):[]
+ const nearby=tracking?.gid?local.filter(p=>p.gid===tracking.gid&&near(tracking,p,s.now)):[]
  const company=$('company'),journey=$('journey')
  journey.hidden=!tracking?.walking||!tracking.trip
  company.hidden=journey.hidden&&!nearby.length
@@ -1185,6 +1214,10 @@ function labels(){
    b.title=[p.name,client(p),world.kind(p)||active(p)].filter(Boolean).join(' · ')
    n.width=0;n.displayName=p.name;n.status=status
   }
+  if(signalTag(b,p.id,s))n.width=0
+  const ghost=mine()
+  n.inReach=ghost?.human&&p.id!==ghost.id&&(s.companion===p.id||p.waved||
+   Math.hypot(p.x-ghost.x,p.z-ghost.z)<=passBy)
  }
  const message=s.messages.at(-1)
  const audience=mine()?.gid
@@ -1239,7 +1272,7 @@ function anchor(id,x,y,visible){
   bubble.style.bottom=bottom+'px'
   n.speech={left:bx-half,right:bx+half,top:y-bottom-h-6,bottom:y-bottom+6}
  }
- const hide=mine()?.human&&id===live.me||!visible||y<(demo?47:headerBottom+43)||y>(bubble?leafTop:limit)-4||following&&following!==id&&who(id)?.gid!==who(following)?.gid&&!bubble
+ const hide=mine()?.human&&id===live.me||!visible||y<(demo?47:headerBottom+43)||y>(bubble?leafTop:limit)-4||following&&following!==id&&!n.inReach&&(!who(id)?.gid||who(id)?.gid!==who(following)?.gid)&&!bubble
  n.loc=hide?null:{x,y,w}
  n.hidden=!!hide
  if(!hide&&!bubble)for(const other of anchors.values()){

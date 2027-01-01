@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {decide} from './resident-life.js'
+import {decide,present,lingering,humanReply} from './resident-life.js'
 import {places,planTrip} from '../viewer/game/town.js'
 
 const start=Date.UTC(2026,11,30,20)
@@ -201,3 +201,51 @@ for(const n of [2,3]){
  assert.ok(times.at(-1)<120)
 }
 console.log('Resident decisions passed')
+
+
+// Conversation and activity timing does not depend on how frequently
+// the alarm wakes up or which other residents happen to be due that tick.
+{
+ const s=room('kitchen'),[p,q]=s.profiles
+ const stays=seconds=>lingering(s,p,start+seconds*1000)
+ assert(stays(179));assert(!stays(301))
+ p.lastMoment={place:'kitchen',id:'snack',at:start+43000,duration:14}
+ assert(stays(208));assert(!stays(330))
+ p.place='tea'
+ p.lastMoment={place:'tea',id:'meditate',at:start+60000,duration:60}
+ assert(stays(299));assert(!stays(601))
+ p.place='studio'
+ assert(stays(899));assert(!stays(1801))
+ p.place=q.place=s.groups[0].place='table'
+ assert(!stays(899),'A previous activity expires when the resident moves')
+ p.resident.lastClub=start+60000
+ assert(stays(659));assert(!stays(1261))
+ delete p.resident.lastClub
+ p.moments={club:{at:start+90000}}
+ assert(stays(689));assert(!stays(1291))
+ delete p.moments
+ assert(!stays(870))
+ p.attention={kind:'typing',from:q.id,until:start+900000}
+ assert(present(s,p,start+899000))
+ assert.equal(run(s,start+899000).action,'wait')
+ assert(!stays(901))
+ s.plans.push({gid:p.gid,place:'salon',votes:[q.id],expires:start+910000})
+ assert(run(s,start+899000).together,'Explicit group plans still work')
+ s.plans=[]
+ q.human=true
+ delete q.resident
+ q.slot=1
+ q.joinedAt=start+1000000
+ assert(present(s,p,start+1001000))
+ assert(!present(s,p,start+1020000))
+ s.messages=[{seq:1,from:q.id,to:p.id,gid:p.gid,text:'Hi!',at:start+1020000}]
+ p.doing={id:'focus',end:start+1060000}
+ assert.equal(humanReply(s,p,start+1024000)?.to,q.id)
+ p.doing={id:'meditate',end:start+1060000}
+ assert.equal(humanReply(s,p,start+1024000),undefined)
+ delete p.doing
+ assert(stays(1199));assert(!stays(1621))
+ q.gid='away'
+ assert(!stays(1199))
+}
+console.log('Passed hosted attention, shared activity timing, mobile plans and continued replies.')

@@ -1,7 +1,7 @@
 import './conversation-test.mjs'
 import './pace-test.mjs'
 import assert from 'node:assert/strict'
-import {company,parse,local,recheck,select,cue} from './company.mjs'
+import {company,parse,local,recheck,select,cue,readyToMove} from './company.mjs'
 import {programs} from '../programs.js'
 const card={...company[0],fellows:new Map([['a',0],['b',1]]),created:new Set()}
 const state={me:'a',now:3000,programs:programs.map(t=>({...t,canCreate:t.place==='art'})),objects:[],clubs:[],nearby:['b','h'],
@@ -43,3 +43,38 @@ assert.equal(heading.next[0],'kitchen')
 assert(!JSON.stringify(heading.view).includes('secret'))
 const snack={route:'act',body:{action:'snack'}}
 assert.equal(select({...heading,choices:[snack]},null,card,{visits:5}),snack)
+
+
+// Advance a visit clock without waiting for the real room. A move is a
+// spontaneous decision only. Other actions remain available in the meantime.
+{
+ const start=2e8,station=structuredClone(state)
+ station.now=start
+ station.profiles[0].place='studio'
+ station.messages=[]
+ const memory={since:start,visits:4,next:'press'}
+ const leave=seconds=>{
+  station.now=start+seconds*1000
+  return readyToMove(station,card,memory)
+ }
+ assert(!leave(850));assert(leave(1801))
+ station.profiles[0].place='kitchen'
+ assert(!leave(179));assert(leave(301))
+ station.profiles[0].place='tea'
+ station.world.last={place:'tea',id:'meditate',duration:60,at:start+60000}
+ assert(!leave(299));assert(leave(601))
+ station.profiles[0].place='press'
+ assert(leave(601),'A previous meditation cannot hold a visitor at the printer')
+ memory.clubAt=start+60000
+ assert(!leave(659));assert(leave(1261))
+ memory.clubAt=null
+ station.messages=[{gid:'g',seq:7,from:'a',to:'h',at:start+500000}]
+ assert(!leave(679));assert(leave(1101))
+ station.profiles[2].gid='left';station.nearby=['b']
+ assert(leave(679),'The guest left')
+ for(const kind of ['wave','typing','talk','join','walk','coffee','chat']){
+  station.world.attention={from:'b',kind,until:start+1800000}
+  assert(!leave(1700));assert(leave(1801))
+ }
+}
+console.log('Passed visitor coffee, work, meditation, club, conversation and attention timing.')

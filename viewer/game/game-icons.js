@@ -12,6 +12,10 @@ const paths={
  focus:'M3 5h18v12H3zm9 12v3m-5 0h10M8 11l2 2 5-5',
  water:'M12 2q-7 9-7 12a7 7 0 0 0 14 0q0-3-7-12ZM9 14q0 3 3 3',
  friend:'M3 20a6 6 0 0 1 12 0M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm6 2v6m-3-3h6',
+ wave:'M4 8a6 6 0 0 1 4-5m10 1a6 6 0 0 1 4 5M8 14l-2-6a1.25 1.25 0 0 1 2.4-.8L10 11 8.7 5a1.2 1.2 0 0 1 2.4-.5l1.4 6L12 4a1.2 1.2 0 0 1 2.4-.2l.6 7 .7-5a1.2 1.2 0 0 1 2.4.3l-.1 8a6.5 6.5 0 0 1-11 5L2.5 14a1.4 1.4 0 0 1 2-2Z',
+ together:'M10 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 14l2-4 4-1 1 6 3 2v5M8 9l4 4 2-4 3-.5 1 6 3 2V21M8 15l-4 6m14-6-3 6M19 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+ join:'M9 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM2 20v-2a4 4 0 0 1 8 0v2m6-11a3 3 0 1 0 6 0 3 3 0 0 0-6 0Zm-2 11v-2a4 4 0 0 1 8 0v2M9 3l3 3 3-3',
+ profile:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-9 9a6.5 6.5 0 0 1 12 0',
  talk:'M3 4h18v13h-9l-6 4v-4H3ZM7 9h10m-10 4h6',
  stop:'M6 6h12v12H6z',
  walk:'M4 20 11 4l2 7 7 2ZM12 12l7 7',
@@ -23,7 +27,7 @@ const paths={
  map:'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15',
  other:'M12 2q1 9 10 10-9 1-10 10Q11 13 2 12q9-1 10-10Z'
 }
-const aliases={reset:'turn',tidy:'water',listen:'play',present:'focus',meet:'talk',profile:'friend',inspect:'print'}
+const aliases={reset:'turn',tidy:'water',listen:'play',present:'focus',meet:'talk',unpair:'stop',inspect:'print'}
 export function icon(id){
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true')

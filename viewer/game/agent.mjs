@@ -285,7 +285,7 @@ function localView(state, self) {
     world.project = {kind:site.kind, prompt, turn:!!(prompt && self.gid && !draft?.completedAt &&
       world.activity?.id !== 'meditate' && draft?.parts.at(-1)?.id !== me)}
   }
-  return {room,now,me,world,nearby,skills:state.skills,clubs:state.clubs?.filter(at),programs:state.programs?.filter(at),profiles:state.profiles.filter(p => present.has(p.id)),
+  return {room,now,me,world,nearby,typing:state.typing,parting:state.parting,waving:state.waving,companion:state.companion,skills:state.skills,clubs:state.clubs?.filter(at),programs:state.programs?.filter(at),profiles:state.profiles.filter(p => present.has(p.id)),
     messages,groups:state.groups.filter(local),projects:state.projects.filter(local),
     friends:state.friends.filter(pair => pair.includes(me) && pair.every(id => present.has(id))),
     incoming:state.incoming.filter(id => present.has(id)),outgoing:state.outgoing.filter(id => present.has(id)),

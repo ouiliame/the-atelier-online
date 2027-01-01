@@ -4,10 +4,13 @@ import {seats} from './floor.js'
 import {seatTarget,seatPlace} from './seating.js'
 import {minimap} from './minimap.js'
 import {icon} from './game-icons.js'
+import {markAgent} from './agent-marks.js'
+import {gestureMenu,invitations} from './gestures.js'
 import {during} from './world-ui.js'
+export {signalTag} from './gestures.js'
 // The camera can point at anyone. Actions always come from the signed-in
 // ghost's own observation, and the room rechecks them on submission.
-export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,order,queued,cancel,talk,profile,thing,clubs,friends,run,openMap,notify}){
+export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,order,queued,cancel,talk,gesture,profile,thing,clubs,friends,run,openMap,notify}){
  const menu=$('pickActions'),canvas=$('studio'),trigger=$('atHand')
  const radar=minimap({$,scene,mine,state,openMap})
  let press,returnTo,opened,skip=0
@@ -89,8 +92,16 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
   }
   if(!opened)return
   const peer=opened.agent&&who(opened.agent)
-  if(opened.place!==p.place||opened.group!==p.gid||opened.activity!==p.activity?.id||
-   opened.agent&&(!peer?.online||peer.place!==opened.otherPlace)||opened.object&&!state().objects.some(o=>o.id===opened.object))close()
+  const changed=opened.place!==p.place||opened.group!==p.gid||opened.activity!==p.activity?.id||
+   opened.agent&&(!peer?.online||peer.place!==opened.otherPlace)
+  if(opened.update){
+   const next=invitations(state(),p,peer)
+   if(!next){close();return}
+   opened.update(next)
+   // Never dismiss or retarget the gesture strip during a walk. Only
+   // actions from the previous seat or circle become stale.
+   if(changed)for(const b of menu.querySelectorAll(':scope > button:not([data-action=mood],[data-action=profile])'))b.hidden=true
+  }else if(changed||opened.object&&!state().objects.some(o=>o.id===opened.object))close()
  }
  const chairName=i=>seats[i]?.label==='Walnut stool'?'Barstool':seats[i]?.label
  function targetName(hit,s){
@@ -107,8 +118,8 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
   const title=document.createElement('strong')
   const prop=furnishings.get(hit?.prop),chair=seatTarget(hit?.seat),sitting=p.activity?.id==='sit'
   title.textContent=targetName(hit,s)||label(place)||'The Atelier'
-  menu.append(title)
-  const add=(word,fn,reason,action)=>{
+  menu.append(markAgent(title,q,true))
+  const add=(word,fn,reason,action,parent=menu)=>{
    const b=document.createElement('button')
    b.type='button'
    const caption=document.createElement('span');caption.textContent=word
@@ -120,11 +131,15 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
     why.textContent=reason;caption.append(why)
    }
    b.onclick=()=>{close();if(allowed()){cancel();fn()}}
-   menu.append(b)
+   parent.append(b)
+   return b
   }
   const near=q&&s.nearby.includes(q.id)
   const active=p.activity&&!sitting
-  if(near&&p.activity?.id!=='meditate'&&q.activity?.id!=='meditate')add('Talk to '+q.name,()=>talk(q.id),null,'talk')
+  const invite=invitations(s,p,q)
+  const update=invite&&gestureMenu(menu,add,gesture,q.id)
+  if(update)update(invite)
+  else if(near&&p.activity?.id!=='meditate'&&q.activity?.id!=='meditate')add('Talk to '+q.name,()=>talk(q.id),null,'talk')
   if(q&&near&&!s.outgoing.includes(q.id)&&!friends(p.id).includes(q.id))add(s.incoming.includes(q.id)?'Accept friend request':'Add friend',()=>run('friend',{id:q.id}),null,'friend')
   if(q?.needs)add('Needs & moodlets',()=>needs(q.id),null,'mood')
   if(q)add('View profile',()=>profile(q.id),null,'profile')
@@ -176,12 +191,15 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
   if(menu.children.length===1)add('Open map',openMap,null,'map')
   menu.setAttribute('aria-label',title.textContent)
   menu.hidden=false
+  menu.style.removeProperty('max-height')
   menu.style.left=Math.max(10,Math.min(x,innerWidth-menu.offsetWidth-10))+'px'
   menu.style.top=Math.max(10,Math.min(el===trigger?y-menu.offsetHeight-6:y,innerHeight-menu.offsetHeight-10))+'px'
+  // The target may start a new activity while the menu is still open.
+  if(update)menu.style.maxHeight='calc(100dvh - 10px - '+menu.style.top+')'
   menu.scrollTop=0
   returnTo=el
-  opened={place:p.place,group:p.gid,activity:p.activity?.id,agent:q?.id,otherPlace:q?.place,object:o?.id}
-  if(keyboard)menu.querySelector('button:enabled')?.focus({preventScroll:true})
+  opened={update,place:p.place,group:p.gid,activity:p.activity?.id,agent:q?.id,otherPlace:q?.place,object:o?.id}
+  if(keyboard)menu.querySelector('button:enabled:not([hidden])')?.focus({preventScroll:true})
  }
  function local(){
   if(!allowed())return false
@@ -227,7 +245,7 @@ export function exploration({$,scene,enabled,state,who,mine,label,walk,needs,ord
   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close(true)}
   else if(['ArrowDown','ArrowUp'].includes(e.key)){
    e.preventDefault();e.stopImmediatePropagation()
-   const all=[...menu.querySelectorAll('button:enabled')]
+   const all=[...menu.querySelectorAll('button:enabled:not([hidden])')]
    const i=all.indexOf(document.activeElement)
    all[(i+(e.key==='ArrowUp'?-1:1)+all.length)%all.length]?.focus()
   }else if(e.key!=='Enter'&&e.key!==' ')close()

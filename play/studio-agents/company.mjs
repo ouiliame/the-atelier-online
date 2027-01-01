@@ -3,6 +3,7 @@
 import {cue,safe} from './conversation.mjs'
 export {cue,safe}
 import {template} from '../programs.js'
+import {tempo,lastExchange} from './tempo.mjs'
 import {workshop,workshopDestination} from './workshop.mjs'
 export const company=[
  ['Jun','art','ikebana','I bend wire into tiny armatures for the flowers other people throw out.','Ikebana','Wire sculpture'],
@@ -23,6 +24,20 @@ const circuit=['art','music','kitchen','press','table','salon','tea','studio','c
 const featured={art:'ikebana',music:'jam',kitchen:'cookies',salon:'demo',table:'wine',tea:'blend',studio:'cowork',press:'prototype',conference:'crit'}
 export const self=s=>s.profiles.find(p=>p.id===s.me)
 const attending=s=>s.clubs.find(c=>c.live&&c.attendees.includes(s.me))
+// Derive a visit from actual room observations. An explicit invitation,
+// a shared build waiting for a move, or an available task can still be
+// taken now. Only a spontaneous departure waits for the visit to wind down.
+export function readyToMove(s,card,m){
+ const me=self(s),now=s.now
+ if(s.world.attention?.until>now||me.walking||me.trip||s.world.activity||attending(s))return false
+ const peers=s.profiles.filter(p=>p!==me&&p.online&&p.gid&&p.gid===me.gid&&s.nearby.includes(p.id))
+ const friend=s.world.neighbors.some(q=>q.friend&&q.listening&&s.nearby.includes(q.id))
+ const end=tempo({id:me.id,arrival:m.since,place:me.place,now,friend,common:card.home===me.place,
+  needs:s.world.needs,curious:!!m.next&&m.next!==me.place,activity:s.world.last,
+  clubAt:m.clubAt,spoken:lastExchange(s.messages,me,peers,now)?.at})
+ const pause=peers.length?(friend?210000:150000):90000
+ return now>=Math.max(end,m.since+pause)
+}
 const known=(s,card,id)=>card.fellows.has(id)&&s.profiles.some(p=>p.id===id&&!p.human)
 const current=(s,card)=>s.nearby.filter(id=>known(s,card,id))
 const one=(list,index)=>list.length?list[Math.abs(index)%list.length]:null
