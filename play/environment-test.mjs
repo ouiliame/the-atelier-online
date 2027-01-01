@@ -115,6 +115,8 @@ try{
   assert.equal(reading.temperatureC,10.1)
   assert.equal(reading.observedAt,Date.parse(observation.timestamp))
  }
+ for(const [text,broken] of [['Mostly Cloudy',true],['Partly Sunny',true],['Slight Chance Light Rain',true],['Cloudy',undefined],['Fog',undefined],['Sunny',undefined]])
+  assert.equal((await readSFWeather(now,forecast(text,20))).broken,broken,text)
  const missing=await readSFWeather(now,forecast('Mostly Cloudy',20,{}))
  assert.equal(missing.temperatureC,12)
  assert.equal(missing.observedAt,null)
