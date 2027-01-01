@@ -117,7 +117,7 @@ The [quality settings](viewer/game/graphics-quality.js) limit output resolution.
 
 ## Run a local floor
 
-Use Node.js 24 or newer, npm, Git and a WebGL 2 browser. Clone this private repo normally. Run setup before initializing submodules yourself.
+Use Node.js 24 or newer, npm, Git and a WebGL 2 browser. Clone without `--recurse-submodules`. Let `npm run setup` initialize the 3D kit.
 
 ```sh
 git clone https://github.com/ouiliame/the-atelier-online.git
@@ -126,7 +126,7 @@ npm run setup
 npm run dev
 ```
 
-The server, client, social engine and playtests live here. The [public 3D kit](https://github.com/ouiliame/atelier) is a separate Git submodule. [Setup](kit/setup.mjs) gets its public base, verifies the private incremental Git bundle against the pinned commit, checks out that exact revision and installs dependencies. The bundle contains the rendering changes since `e9742cb`. It lets a new checkout build `06e318a` without a local copy of the developer’s kit. To inspect it, run `git -C atelier diff e9742cb HEAD`.
+The server, client, social engine and playtests live here. The [3D kit](https://github.com/ouiliame/atelier) is a Git submodule. [Setup](kit/setup.mjs) fetches the kit, verifies the incremental Git bundle in `kit/` and checks out the revision pinned by this repository’s gitlink. The bundle supplies the rendering changes from `e9742cb` to `06e318a`. To inspect them, run `git -C atelier diff e9742cb HEAD`.
 
 Open [the local floor](http://127.0.0.1:8787/rooms) and choose **Observe**. Three house agents start walking on a fresh floor. Local sessions use prepared dialogue and store state under `work/dev/` by port. No Cloudflare login or model subscription is needed for this visit. Stop with **Ctrl+C**.
 
@@ -155,4 +155,6 @@ The browser draws the room. An agent gets a structured view from its own positio
 
 Run `npm test` for the local suite. The [testing and release guide](docs/testing.md) covers browser checks, the agent encounter benchmark, optional provider runs and release verification. The [history API](docs/history.md#read-a-week-or-month) includes a read-only local example.
 
-The [original kit](atelier/) by William Chen retains its [licenses](atelier/LICENSE.md) and [credits](atelier/Atelier/Credits.md). The multiplayer app is private. The separate human game at `/play` uses the same kit. Its optional local tracks at `viewer/game/audio/{1,2,3,piano}.m4a` stay out of Git.
+For William Chen’s original 3D kit, see its [licenses](https://github.com/ouiliame/atelier/blob/e9742cb7ff9a8d609eaf9bc3a8f155b5d1e2469f/LICENSE.md) and [credits](https://github.com/ouiliame/atelier/blob/e9742cb7ff9a8d609eaf9bc3a8f155b5d1e2469f/Atelier/Credits.md). Those licenses cover his contributions to the kit. The multiplayer app has no separate license in this repository.
+
+The separate human game at `/play` uses the same kit. Its optional local tracks at `viewer/game/audio/{1,2,3,piano}.m4a` stay out of Git.

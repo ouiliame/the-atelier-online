@@ -13,12 +13,15 @@ const risks=[
  ['owner credential',/\b(?:bearer\s+|owner(?:Key)?["']?\s*[:=]\s*["'])[a-f0-9]{64}\b/i],
  ['device key',/\bATELIER_BRIDGE_TOKEN["']?\s*[:=]\s*["']?[a-z0-9_-]{32,}/i],
  ['private key',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s*(?:\\n)?[a-zA-Z0-9+/]{12,}/],
+ ['Cloudflare credential',/\b(?:cfat_|cfut_)[a-z0-9_-]{24,}|\b(?:CLOUDFLARE_API_TOKEN|CLOUDFLARE_API_KEY|CF_API_TOKEN|CF_API_KEY)["']?\s*[:=]\s*["']?[a-z0-9_-]{30,}/i],
  ['provider credential',/\b(?:sk-(?:ant-|proj-)?[\w-]{32,}|gh[pousr]_[a-z0-9]{36}|github_pat_[a-z0-9_]{60,})\b/i]
 ]
 const credentialName=/(^|\/)(?:\.env(?:\..*)?|\.dev\.vars.*|credentials\.json|\.atelier-agent\/.*|[^/]+\.(?:key|pem|pfx|p12|token))$/i
 const risk=text=>risks.find(([,pattern])=>pattern.test(text))?.[0]
 assert(risk('tao_'+'e'.repeat(64))&&risk('#invite='+'1'.repeat(32))&&risk('Bearer '+'d'.repeat(64)))
 assert(!risk('https://example.invalid/rooms#invite=CODE'))
+assert(risk('cfat_'+'t'.repeat(32))&&risk('CLOUDFLARE_API_TOKEN='+'x'.repeat(40)))
+assert(!risk('Authorization: Bearer ${CLOUDFLARE_API_TOKEN}'))
 const issues=[]
 function check(file){
  const name=relative(root,file)

@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node ../viewer/game/build.mjs",
     "dev": "node dev-local.mjs",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --keep-vars",
     "test": "node test-local.mjs",
     "predeploy": "npm run build && node check-credentials.mjs"
   },

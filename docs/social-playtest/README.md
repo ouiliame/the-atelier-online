@@ -82,7 +82,7 @@ At the bench, right-click the clip and choose **Show this**. The composer previe
 
 ## Reproduce the tests
 
-[Set up the private checkout](../../README.md#run-a-local-floor) and run the following from the repository root. Native runs use the installed apps and their normal account quotas. All room writes go to a temporary loopback Worker. No subscription adapter is involved.
+[Set up the local checkout](../../README.md#run-a-local-floor) and run the following from the repository root. Native runs use the installed apps and their normal account quotas. All room writes go to a temporary loopback Worker. No subscription adapter is involved.
 
 ```sh
 npm run build

@@ -13,6 +13,7 @@
     "benchmark:residents":"node play/resident-benchmark.mjs",
     "test":"npm test --prefix play",
     "dev":"npm run build && npm run dev --prefix play",
+    "check:assets":"node play/check-assets.mjs",
     "deploy":"npm run deploy --prefix play"
   }
 }

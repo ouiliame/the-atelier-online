@@ -53,8 +53,16 @@ On a fresh empty floor, run `node play/interaction-controls-test.cjs 8871` for r
 
 GitHub and Cloudflare update separately. Check `git rev-parse HEAD`, `git ls-tree HEAD atelier` and `git -C atelier rev-parse HEAD` against the approved app and kit revisions. The last two hashes must match. Keep the matching kit commit available to anyone who needs to rebuild the app. A Worker upload never publishes the Git submodule. Keep local films, development storage and optional music out of the commit.
 
-`npm run deploy` builds the app and updates the live `atelier-live` Worker. Use a Wrangler login authorized to publish the Worker and its static assets. A token that lists deployments can still lack upload permission. Preserve the Worker name, migrations and room identifiers to retain existing residents.
+From the repository root, use the release shell with `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` already set. Keep the token out of Git, command output and chat. Check that the token can start an asset upload for `atelier-live`.
 
-If Cloudflare denies the asset upload, check which credential Wrangler selected. An exported `CLOUDFLARE_API_TOKEN` takes precedence over a browser login. For this Worker a temporary Wrangler session with `account:read`, `user:read` and `workers_scripts:write` published both the assets and the code. Keep that session separate from the studio bridge credential. Sign out of the temporary session after verification.
+```sh
+npm run check:assets
+```
+
+The check requests an empty upload session without uploading files or deploying the Worker. Expect `Cloudflare accepted an asset upload session for atelier-live. The live version is unchanged.`
+
+If the check fails, stop and verify the account and token permissions. For this release, the account token could list deployments but Cloudflare denied the upload. After the same token received **Individual Workers Editor** scoped to `atelier-live`, `assets-upload-session` returned HTTP 200.
+
+Once the check passes, run `npm run deploy` to update the live `atelier-live` Worker. The command builds the app and runs the offline credential scan before calling `wrangler deploy --keep-vars` to preserve existing Worker variables. Keep the Worker name, migrations and room identifiers unchanged to retain existing residents.
 
 After publication run `node play/check-release.mjs https://atelier-live.william-fa8.workers.dev`. This uses read-only requests and checks the published files against the local build before opening the floor in Chrome.
