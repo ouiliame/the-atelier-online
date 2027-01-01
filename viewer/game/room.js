@@ -267,7 +267,7 @@ export async function openRoom(canvas,progress){
  const understudy=avatar(0),linear=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType})
  prep(understudy.root);guests.add(understudy.root)
  if(post)renderer.setRenderTarget(linear)
- try{await Promise.race([renderer.compileAsync(scene,camera),new Promise(r=>setTimeout(r,6000))])}catch{}
+ try{await Promise.race([Promise.all([post?.prepare(),renderer.compileAsync(scene,camera)]),new Promise(r=>setTimeout(r,6000))])}catch{}
  renderer.setRenderTarget(null)
  understudy.root.removeFromParent();linear.dispose()
  return {prep,touch(){renderer.shadowMap.needsUpdate=true;revision++},hold:post?.hold,hush(on){quiet=on;sound.update(camera,{id:'Studio',party},!quiet,true,performance.now()/1000)},make,scene,model,guests,camera,draw,sky,chairs,renderer,arenaView,pickPlant:pieces.pickPlant,...sharedEvents(model,sound,()=>revision++)}
