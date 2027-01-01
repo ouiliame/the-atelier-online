@@ -33,5 +33,8 @@ const root=new T.Group();stage.update(new Map([['p',{root,actor:{}}]]));assert.e
 stage.sync([],true);assert.equal(drawn().length,0);assert.equal(root.children.length,0)
 stage.sync(Array.from({length:90},(_,k)=>item('ooooooo',{at:'spot',spot:spots[k%spots.length].id})),true);assert(stage.tris<=66000)
 stage.sync([null,{},{id:1,where:{at:'spot',spot:'__proto__'}},{id:2,where:{at:'bench',place:'constructor'}}],true);await rest()
+// A finish is announced once, and never replayed to someone who just arrived.
+const live=(state,more)=>[{...item('ooooooo',{at:'bench',place:'press'}),state,maker:'p',...more}]
+stage.sync([],true);assert.deepEqual(stage.sync(live('making'),true),[]);assert.deepEqual(stage.sync(live('finished',{tone:440,rang:5}),true),['p']);assert.deepEqual(stage.sync(live('finished'),true),[])
 stage.dispose();assert.equal(model.children.length,0)
 console.log('Crafted: 8 designs baked, '+anchors.size+' spots on furniture, two draws a table, nothing rebuilt on a quiet poll.')
