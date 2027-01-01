@@ -202,6 +202,46 @@ function mesh(p,material,keys){
 }
 const opaque=[['position',3],['normal',3],['color',3],['kind',4],['own',4],['up',1]],glassy=[['position',3],['normal',3],['tint',4]]
 
+// The bell. Three partials of struck metal and a soft strike, synthesized when
+// it rings. Browsers allow sound only after a click or a key, so wait for one.
+function ringer(){
+ let ctx=null,out
+ const wake=()=>{
+  const Audio=window.AudioContext||window.webkitAudioContext
+  if(!ctx&&Audio){ctx=new Audio();out=ctx.createDynamicsCompressor();out.connect(ctx.destination)}
+  ctx?.resume?.()
+ }
+ const events=typeof window==='undefined'?[]:['pointerdown','keydown']
+ for(const name of events)window.addEventListener(name,wake,{once:true,passive:true})
+ return {
+  ring(hz,distance){
+   const level=.16*max(0,1-distance/14)**2
+   if(!ctx||ctx.state!=='running'||level<.002)return
+   const at=ctx.currentTime+.02
+   for(const [ratio,gain,decay] of [[.5,.35,3.4],[1,1,2.8],[2.01,.45,1.7],[2.98,.22,1],[4.17,.12,.5]]){
+    const tone=ctx.createOscillator(),amp=ctx.createGain()
+    tone.frequency.value=hz*ratio
+    amp.gain.setValueAtTime(0,at);amp.gain.linearRampToValueAtTime(level*gain,at+.006);amp.gain.exponentialRampToValueAtTime(.0001,at+decay)
+    tone.connect(amp).connect(out);tone.start(at);tone.stop(at+decay+.05)
+   }
+  },
+  dispose(){for(const name of events)window.removeEventListener(name,wake);ctx?.close?.();ctx=null}
+ }
+}
+// Warm motes lift off something at the moment it is finished.
+function motes(){
+ const n=34,seed=[];for(let k=0;k<n;k++)seed.push((k+.5)/n,k*2.39996,(k*.618)%1)
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(seed,3))
+ const m=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{age:{value:9},size:{value:900}},
+  vertexShader:`uniform float age,size;varying float a;
+   void main(){float t=clamp(age/2.8-position.z*.22,0.,1.),r=.05+.11*position.x+.05*t;
+    vec4 e=modelViewMatrix*vec4(r*sin(position.y+t*.9),.02+.34*t*(.5+position.z),r*cos(position.y+t*.9),1.);
+    gl_Position=projectionMatrix*e;gl_PointSize=clamp(size*.0085*(1.-.5*t)/max(.1,-e.z),1.5,16.);a=smoothstep(0.,.12,t)*(1.-smoothstep(.45,1.,t));}`,
+  fragmentShader:`varying float a;void main(){vec2 p=gl_PointCoord*2.-1.;gl_FragColor=vec4(vec3(1.,.66,.3)*1.5,a*exp(-4.*dot(p,p))*.8);}`})
+ const p=new T.Points(g,m);p.name='Just finished';p.frustumCulled=false;p.visible=false
+ return p
+}
+
 // `load` fetches a design once. A viewer without the endpoint, or a design
 // that has since gone, simply shows one thing fewer.
 const fetchDesign=id=>fetch('/api/rooms/atelier/object?id='+encodeURIComponent(id)).then(r=>r.ok?r.json():null).catch(()=>undefined)
@@ -213,7 +253,11 @@ export function craftedStage(room,{load=fetchDesign,world={}}={}){
  // Prepare once, before anything exists, so the first object never stalls.
  const probe=new T.Group();probe.add(new T.Mesh(new T.BufferGeometry(),stuff),new T.Mesh(new T.BufferGeometry(),glass))
  room.prep?.(probe)
- let items=[],stamp='',dead=false,lit=true
+ const bell=ringer(),glint=motes()
+ room.guests.add(glint)
+ // What this viewer has already seen and heard. Nothing old is replayed.
+ const states=new Map(),rung=new Map()
+ let items=[],stamp='',dead=false,lit=true,started=false,glinted=-1
  const key=o=>o.id+'/'+o.look
  function pair(solids,clears,parent,name){
   const group=new T.Group();group.name=name
@@ -286,15 +330,45 @@ export function craftedStage(room,{load=fetchDesign,world={}}={}){
   world.bulbs=lit?[...zones.values()].flatMap(z=>z.bulbs):[]
   room.touch?.()
  }
+ const spotFor=o=>{
+  if(o.where.at==='spot')return anchors.get(o.where.spot)
+  const b=o.where.at==='bench'&&benches[o.where.place]?.[0]
+  return b&&{x:b[0],y:b[1],z:b[2]}
+ }
+ // Returns who finished something since the last look, so people can turn.
+ function moments(){
+  const finished=[]
+  for(const o of items){
+   const before=states.get(o.id),spot=spotFor(o)
+   if(started&&before==='making'&&o.state==='finished'){
+    finished.push(o.maker)
+    if(spot){glint.position.set(spot.x,spot.y,spot.z);glinted=0}
+   }
+   if(started&&o.tone&&o.rang>(rung.get(o.id)||0)){
+    const at=spot&&room.camera?room.camera.position.distanceTo(new T.Vector3(spot.x,spot.y,spot.z)):3
+    bell.ring(o.tone,at)
+   }
+   states.set(o.id,o.state);if(o.rang)rung.set(o.id,o.rang)
+  }
+  for(const id of states.keys())if(!items.some(o=>o.id===id)){states.delete(id);rung.delete(id)}
+  started=true
+  return finished
+ }
  function sync(list,lights){
   items=Array.isArray(list)?list.filter(o=>o&&o.where):[]
   const on=lights!==false
   if(on!==lit){lit=on;circuit.value=on?1:0;glowing()}
   arrange(false)
+  return moments()
  }
  const q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3(),pole=new T.Vector3()
  // Run after the actors are posed. Both hands come up under the thing.
- function update(members){
+ function update(members,dt=0){
+  glint.visible=glinted>=0&&glinted<3.6
+  if(glint.visible){
+   glinted+=dt;glint.material.uniforms.age.value=glinted
+   if(room.renderer)glint.material.uniforms.size.value=room.renderer.domElement.height
+  }
   for(const h of held.values()){
    const g=members.get(h.who),r=g?.actor?.tagRig
    h.group.visible=!!g&&g.root.visible
@@ -322,6 +396,7 @@ export function craftedStage(room,{load=fetchDesign,world={}}={}){
   dead=true
   for(const z of zones.values())drop(z.group)
   for(const h of held.values())drop(h.group)
+  bell.dispose();glint.removeFromParent();glint.geometry.dispose();glint.material.dispose()
   still.removeFromParent();stuff.dispose();glass.dispose()
  }
  return {sync,update,dispose,get tris(){return [...zones.values(),...held.values()].reduce((n,z)=>n+z.group.children.reduce((k,m)=>k+m.geometry.index.count/3,0),0)}}

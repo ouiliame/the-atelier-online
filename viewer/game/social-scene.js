@@ -383,7 +383,13 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
   shown=incoming
   art.sync(projects,live,clubs,serverNow)
   activities.sync(live,projects,serverNow,replay)
-  crafted.sync(replay?[]:objects,environment?.lights?.on)
+  // Someone finished making something. People close by look up, and one waves.
+  for(const id of crafted.sync(replay?[]:objects,environment?.lights?.on)){
+   const maker=members.get(id)
+   if(maker)for(const [other,g] of members)if(close(g,maker)){
+    g.peer=id;g.look=time+.25+.35*(g.phase%1);maker.peer=other;maker.look=maker.wave=time+1.1
+   }
+  }
   ready=true
  }
  function eyes(id){
@@ -415,7 +421,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{}}={}){
    if(g.p.place===location&&!g.walking)group.push(g)
   }
   activities.update(group,location,now,still.matches)
-  crafted.update(members)
+  crafted.update(members,dt)
   const elapsed=art.update(now,time)
   const printing=!target&&place==='press'&&elapsed>=3&&elapsed<world.printMs/1000
   const shot=printing?'nozzle':place
