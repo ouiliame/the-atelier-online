@@ -124,9 +124,9 @@ async function visit(browser,phone){
    stage='desktop third person, panel and automatic route interruption'
    await click('#viewpoint')
    await loc('#viewpoint[aria-pressed=false]').waitFor()
+   assert(!await loc('#panel').isVisible(),'A ghost should land in the open room')
    await click('#togglePanel')
-   assert(!await loc('#panel').isVisible())
-   await click('#togglePanel')
+   assert(await loc('#panel').isVisible())
    await click('#viewpoint')
    await click('#change')
    await loc('#plan').getByRole('button',{name:'Walk to Tea lounge',exact:true}).first().click()

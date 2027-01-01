@@ -116,6 +116,9 @@ async function exercise(browser,phone){
   await capture('landing')
 
   stage=device+' first-person walk'
+  // A ghost lands in the open room. The panel opens on request.
+  assert(!await loc('#body').isVisible())
+  await click('#togglePanel')
   await page.getByRole('button',{name:'Walk to Print bench',exact:true}).click()
   await wait('#pace')
   await wait('#viewpoint[aria-pressed=true]')

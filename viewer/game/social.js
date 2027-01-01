@@ -183,6 +183,18 @@ function hidePanel(hide){
  frameView()
  if(hide)expand(false)
 }
+// A ghost lands in the room, not in a page of text. A tab brings the panel back.
+let landed=false
+function land(driving,inside){
+ if(!inside){landed=false;return}
+ if(!driving||landed)return
+ landed=true
+ // Coming back mid-conversation keeps the conversation open.
+ if(mine()?.place!=='entry'||mine()?.roam)return
+ hidePanel(true)
+ notify(phone.matches?'Move with the stick. Drag to look around.':'Move with WASD or the arrow keys. Drag to look around.',6500)
+}
+$('tabs').addEventListener('click',e=>{if(e.target.closest('button')&&document.body.classList.contains('openStudio'))hidePanel(false)},true)
 $('togglePanel').onclick=()=>hidePanel(!document.body.classList.contains('openStudio'))
 function expand(on){
  on=!!on&&phone.matches
@@ -935,6 +947,7 @@ function paint(){
  document.body.classList.toggle('driving',driving)
  $('moveStick').hidden=!driving
  $('togglePanel').hidden=!driving
+ land(driving,inside)
  if(!driving&&document.body.classList.contains('openStudio'))hidePanel(false)
  $('enterHuman').hidden=!!demo||inside
  $('humanExit').hidden=!inside
