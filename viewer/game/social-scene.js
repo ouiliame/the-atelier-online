@@ -158,7 +158,8 @@ function gesture(g,t,dt,all,quiet,busy=false){
   const rock=sin(wave*(g.warm?10.4:11.6)),lift=g.warm?.1:.03
   const a=.5*g.turn,c=cos(a),s=sin(a)
   move(r,right,-.41*c-.05*rock+.15*s,shoulder+lift,.41*s*.6+.24*c,aim(-.1-.42*rock,1,.06,s,0,c),hi,desk)
-  if(g.warm&&!desk)move(r,left,.35,shoulder-.33,.29,aim(.55,-.05,.8,-.1,.9,.45),.85*hi,desk)
+  // A palm held half open. Fully upturned it wrings the wrist.
+  if(g.warm&&!desk)move(r,left,.35,shoulder-.33,.29,aim(.55,-.02,.8,-.74,.5,.42),.85*hi,desk)
  }
  if(heart>.01){
   move(r,right,.03,shoulder-.13,.185,aim(.93,.32,.1,0,-.1,-1),heart,desk)
