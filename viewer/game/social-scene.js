@@ -4,6 +4,7 @@ import * as T from 'three'
 import {openRoom} from './room.js'
 import {places,positionAt,hearing,near,faceCounter} from './town.js'
 import {socialCamera,lobbyDirector} from './social-camera.js'
+import {forProjector} from './live-show.js'
 import {projectArt} from './social-projects.js'
 import {reach,aim,held,v3} from '../../atelier/viewer/skeleton.js'
 import {activityStage,activityPose,activityAt,followHands} from './social-activity.js'
@@ -384,8 +385,9 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
    }
   }
   shown=incoming
-  art.sync(projects,live,clubs,serverNow)
-  activities.sync(live,projects,serverNow,replay)
+  const display=forProjector(projects,clubs,serverNow)
+  art.sync(display,live,clubs,serverNow)
+  activities.sync(live,display,serverNow,replay)
   // Someone finished making something. People close by look up, and one waves.
   for(const id of crafted.sync(replay?[]:objects,environment?.lights?.on)){
    const maker=members.get(id)

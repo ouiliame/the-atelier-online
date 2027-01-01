@@ -139,3 +139,18 @@ assert.deepEqual([...new Set(bars(tabletop).map(x=>x.seat))].sort(),[2,3])
 tabletop.profiles[0].walking=true
 assert.equal(ensemble(tabletop,now),null)
 console.log('Two-person sound workshops are audible without claiming anyone else’s keyboard.')
+
+const {forProjector}=await import('./live-show.js')
+const show={...jam,activity:'demo',name:'Little Latches',place:'salon',steps:['Latch','Revise'],step:0}
+const past=[{place:'salon',completedAt:now-5,parts:[{text:'Old project'}]},{place:'press'}]
+const deck=()=>forProjector(past,[show],now+10).find(p=>p.place==='salon')
+const slide=deck()
+assert.deepEqual(slide.parts.map(p=>p.text),['Little Latches','Latch'])
+show.notes=[{step:0,name:'Jun',text:'Use a hinge'}]
+assert.notEqual(slide.gid,deck().gid)
+assert.equal(deck().parts.at(-1).text,'Jun · Use a hinge')
+show.step=1
+assert.deepEqual(deck().parts.map(p=>p.text),['Little Latches','Revise'])
+assert.equal(forProjector(past,[show],show.endsAt),past)
+assert.equal(past[0].parts[0].text,'Old project')
+console.log('Live salon takes the screen, advances on notes and restores the finished project.')

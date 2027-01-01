@@ -293,8 +293,9 @@ export function projectArt(room,world){
   if(story)jacket(story,book)
   volume.visible=!!story
   vapour.visible=tea.visible=completed.has('tea')
-  if(projector&&visibleShow!==salon?.completedAt){
-   visibleShow=salon?.completedAt
+  const slideKey=salon&&JSON.stringify([salon.completedAt,salon.gid])
+  if(projector&&visibleShow!==slideKey){
+   visibleShow=slideKey
    if(salon)printSlide(salon,screen)
    // Invalidate the architectural plate once per new show.
    room.events({slide:salon?1:0},Date.now())
