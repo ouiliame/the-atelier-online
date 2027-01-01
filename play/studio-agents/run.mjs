@@ -4,6 +4,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {company,self,local,select,destinations,recheck} from './company.mjs'
+import {canThink} from './pace.mjs'
 import {think,modelName} from './brain.mjs'
 
 const [target,port]=process.argv.slice(2),live=target==='--live'
@@ -40,8 +41,7 @@ async function decide(card,view){
  budget=budget.filter(at=>now-at<86400000)
  // Pace background turns so this Mac still has subscription capacity tomorrow.
  const direct=view.arrival||view.invitation
- const hour=budget.filter(at=>now-at<3600000).length
- if(budget.length>=(direct?480:420)||hour>=(direct?105:85)||now<cooldown)return null
+ if(now<cooldown||!canThink(budget,now,direct))return null
  budget.push(now);save('usage.json',budget)
  try{
   const d=await think(card,view)
@@ -134,12 +134,14 @@ async function visit(card){
   let d=null
   const greet=ctx.visitor&&s.now-(m.lastSaid||0)>38000
   const responding=club?.canOffer&&m.event!==club.id
-  if(!urgent&&!move&&(s.now>=m.nextThought||responding&&active||greet)&&(hearing||!m.acted)&&(!club||club.canOffer||canWrite||greet)){
+  if(!urgent&&!move&&(budget.length<75||hearing||greet)&&(s.now>=m.nextThought||responding&&active||greet)&&(hearing||!m.acted)&&(!club||club.canOffer||canWrite||greet)){
    d=await decide(card,view)
    if(ctx.visitor)m.answered=ctx.visitor.seq
    if(club)m.event=club.id
-   const concentrated=Date.now()-started<300000
-   m.nextThought=s.now+(concentrated?26000:active?105000:2700000)+Math.random()*(active?4000:180000)
+   const concentrated=Date.now()-started<300000&&budget.length<75
+   // A missed turn should recheck the shared allowance on a later poll.
+   // Otherwise every waiting visitor may sleep through the refill.
+   m.nextThought=s.now+(d?(concentrated?26000:active?105000:750000):45000)+Math.random()*12000
    if(d){
     p.plans++
     if(ctx.next.includes(d.next))m.next=d.next

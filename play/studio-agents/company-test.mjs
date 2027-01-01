@@ -1,3 +1,4 @@
+import './pace-test.mjs'
 import assert from 'node:assert/strict'
 import {company,parse,local,recheck,select,cue} from './company.mjs'
 import {programs} from '../programs.js'
