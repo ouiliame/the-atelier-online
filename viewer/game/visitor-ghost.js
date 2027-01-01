@@ -63,7 +63,7 @@ const vertexShader=/* glsl */`
 `
 
 const fragmentShader=/* glsl */`
- uniform float clock,blink,speech;
+ uniform float clock,blink,speech,opacity;
  uniform vec3 tint;
  varying vec3 vNormal,vEye;
  varying vec4 vSilk;
@@ -107,7 +107,7 @@ const fragmentShader=/* glsl */`
   color+=vec3(.36,-.29,-.22)*exp(-dot(blush,blush)*634.)*(1.-dark);
   float smile=ink(length(vec2(face.x*.205,(face.y+.057-10.*face.x*face.x)/(1.+2.6*speech)))-.005);
   color=mix(color,iris,smile);
-  gl_FragColor=vec4(color,clamp(alpha,.1,1.));
+  gl_FragColor=vec4(color,clamp(alpha,.1,1.)*opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
  }
@@ -116,7 +116,7 @@ const fragmentShader=/* glsl */`
 export function visitorGhost(style=0){
  const root=new T.Group(),skull=new T.Object3D()
  const index=(Number(style)>>>0)%tones.length
- const uniforms={clock:{value:0},drift:{value:0},hang:{value:1},blink:{value:0},speech:{value:0},tint:{value:new T.Color(tones[index])}}
+ const uniforms={opacity:{value:1},clock:{value:0},drift:{value:0},hang:{value:1},blink:{value:0},speech:{value:0},tint:{value:new T.Color(tones[index])}}
  // The live compositor compares the nearest visitor fragment against
  // the cached architecture. Transparent visitors must still write depth.
  const material=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,transparent:true,depthWrite:true})
@@ -130,6 +130,7 @@ export function visitorGhost(style=0){
   const blend=fresh||quiet?1:1-Math.exp(-dt*8)
   const glide=quiet||pose!=='walk'?0:Math.min(1,speed/1.55)
   const speech=quiet||!talking?0:.5+.5*sin(t*13)
+  fade(1)
   uniforms.clock.value=t
   uniforms.drift.value+=(glide-uniforms.drift.value)*blend
   uniforms.speech.value+=(speech-uniforms.speech.value)*blend
@@ -142,10 +143,14 @@ export function visitorGhost(style=0){
   fabric.rotation.set(-uniforms.drift.value*.12+(seated?.08:0),quiet?0:.05*sin(t*.83),quiet?0:.045*sin(t*1.33))
   fresh=false
  }
+ function fade(value){
+  uniforms.opacity.value=value
+  fabric.visible=value>.01
+ }
  function dispose(){
   root.removeFromParent()
   fabric.geometry.dispose()
   material.dispose()
  }
- return {root,tagRig:{skull},animate,dispose}
+ return {root,tagRig:{skull},animate,fade,dispose}
 }

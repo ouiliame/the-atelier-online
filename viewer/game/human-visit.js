@@ -35,7 +35,6 @@ export function humanVisit({$,random,request,task,refresh,mine,state,who,notify,
     }catch{}
     modal.close()
     await switchIdentity(key)
-    notify(matchMedia('(pointer:coarse)').matches?'Drag the joystick to move. Swipe to look around.':'Use WASD to move. Drag to look around.')
    }catch(err){if(modal.open)error.textContent=err.message;else throw err}
    finally{entry.querySelector('.action').disabled=false}
   })
@@ -108,23 +107,21 @@ export function humanVisit({$,random,request,task,refresh,mine,state,who,notify,
  return {sync,reset}
 }
 
-export function lookAround(canvas,getScene,pan){
+export function lookAround(canvas,pan){
  let drag
  canvas.onpointerdown=e=>{
   // A second thumb can steer the camera while the first holds the stick.
-  if(drag!=null||e.button!==0)return
+  if(drag||e.button!==0)return
   if(document.activeElement?.matches('input,textarea,select'))document.activeElement.blur()
-  drag=e.pointerId
-  canvas.setPointerCapture(drag)
-  canvas.dataset.x=e.clientX
-  canvas.dataset.y=e.clientY
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY}
+  canvas.setPointerCapture(drag.id)
  }
  canvas.onpointermove=e=>{
-  if(drag!==e.pointerId)return
-  pan(e.clientX-Number(canvas.dataset.x),e.clientY-Number(canvas.dataset.y))
-  canvas.dataset.x=e.clientX
-  canvas.dataset.y=e.clientY
+  if(e.pointerId!==drag?.id)return
+  pan(e.clientX-drag.x,e.clientY-drag.y,e.pointerType==='touch')
+  drag.x=e.clientX;drag.y=e.clientY
  }
- canvas.onlostpointercapture=e=>{if(e.pointerId===drag)drag=undefined}
- canvas.ondblclick=()=>getScene()?.resetLook()
+ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+  if(e.pointerId===drag?.id)drag=null
+ }
 }

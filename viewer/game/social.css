@@ -99,7 +99,7 @@ header:before,#tabs:before,#observerBar:before{content:'';position:absolute;inse
 .openStudio #panel #body,.openStudio #panel #chatForm,.openStudio #closeLeaf,.openStudio #grip{display:none!important}
 .openStudio #panel{visibility:hidden}.openStudio #tabs{visibility:visible}
 /* Paper. The same components, printed. */
-[data-leaf=page] #panel,#week,#past,#plan,#signals,#audience,#share,#humanDoor,.handoff{
+[data-leaf=page] #panel,#week,#past,#plan,#signals,#audience,#studioEvents,#share,#humanDoor,.handoff{
  --paper:var(--print);--ink:#fbf2e2;--nut:var(--wine);--muted:#65443f;--sage:var(--wine);--line:#2b0d1838;--field:#fffaf0;--act:var(--wine);--acts:#fff3e0;--brass:var(--wine);color:var(--print);color-scheme:light}
 [data-leaf=page] #body{background:var(--sheet);box-shadow:inset 7px 0 9px -9px #2b0d18aa}
 
@@ -434,7 +434,7 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
 /* A ghost's own name is the one thing it does not need to be told. */
 .driving #title,.driving #where{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .driving #subtitle{font:400 clamp(28px,3vw,46px)/1.1 var(--serif)}
-.driving #contextButtons :is(.stepper,#wide){display:none}
+.driving #contextButtons :is(.stepper,#wide),body:not(.driving) #viewpoint kbd{display:none}
 .lookAroundEnabled #studio{pointer-events:auto;cursor:grab;touch-action:none}
 .lookAroundEnabled #studio:active{cursor:grabbing}
 .inside :is(#watch,#observerLink){display:none}
@@ -520,6 +520,7 @@ figcaption{font-size:14px;color:var(--muted);margin-top:10px}
  #contextButtons .stepper button{width:44px;padding:0;margin:0}
  #contextButtons:has(#viewpoint:not([hidden])) .stepper,[data-leaf=page] #contextButtons:not(:has(#watch.replaying)){display:none}
  #contextButtons #followLive span{max-width:150px}
+ .driving #alert{top:calc(var(--top) + 63px)}
  .driving #contextButtons{position:fixed;inset:calc(var(--top) + 10px) var(--pad) auto auto;margin:0}
  .driving #subtitle{white-space:normal}
  #tabs{position:relative;inset:auto;flex:none;order:3;justify-content:space-between;gap:0;padding-inline:var(--pad)}

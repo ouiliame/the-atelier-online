@@ -7,7 +7,7 @@ import {move} from './floor.js'
 export function freeWalk({$,scene,mine,enabled,clock,request,notify,refresh}){
  const stick=$('moveStick'),knob=stick.firstElementChild
  const held=new Set(),keys=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])
- let pad=null,side=0,ahead=0,frame=0,previous=0
+ let pad=null,side=0,ahead=0,frame=0,previous=0,forward=0,strafe=0
  let local=null,base,pending,timer,sendAt=0,ack=0
  const canMove=()=>enabled()&&!!scene()&&!!mine()?.human&&!document.hidden&&
   !document.querySelector('dialog[open]')&&!document.activeElement?.closest('input,textarea,select,[contenteditable=true]')
@@ -16,7 +16,7 @@ export function freeWalk({$,scene,mine,enabled,clock,request,notify,refresh}){
  function release(){
   held.clear()
   if(pad&&stick.hasPointerCapture(pad.id))stick.releasePointerCapture(pad.id)
-  pad=null;side=ahead=0
+  pad=null;side=ahead=forward=strafe=0
   knob.style.transform=''
   stick.classList.remove('held')
   cancelAnimationFrame(frame);frame=0
@@ -29,7 +29,9 @@ export function freeWalk({$,scene,mine,enabled,clock,request,notify,refresh}){
  function sync(p){
   if(!local)return
   if(!p?.human||p.id!==local.id||!p.online){reset();return}
-  if(!moving()&&!pending&&!dirty()&&(!p.roam||p.roam.at>=ack))reset()
+  // An older floor poll may still describe a chair when the last
+  // stride has already been accepted. Don't snap back to that chair.
+  if(!moving()&&!pending&&!dirty()&&(p.roam?.at??0)>=ack)reset()
  }
  function send(){
   clearTimeout(timer)
@@ -81,13 +83,9 @@ export function freeWalk({$,scene,mine,enabled,clock,request,notify,refresh}){
   }
   return local
  }
- function pan(dx,dy){
+ function pan(dx,dy,touch){
   const view=scene()
-  if(!view||!canMove())return
-  if(view.facing()!=null)return view.pan(dx,dy)
-  if(!(local||mine().roam)||!begin(view))return
-  local.yaw+=dx*.006
-  send()
+  if(view?.facing()!=null&&canMove())view.pan(dx,dy,touch)
  }
  const down=code=>Number(held.has(code))
  function step(t){
@@ -96,13 +94,18 @@ export function freeWalk({$,scene,mine,enabled,clock,request,notify,refresh}){
   const dt=Math.max(.001,Math.min(.085,(t-previous)/1000));previous=t
   const view=scene()
   if(!begin(view))return
-  const turn=(down('ArrowLeft')-down('ArrowRight'))*dt*1.94
-  if(turn)view.pan(turn/.006,0)
+  const turn=(down('ArrowLeft')-down('ArrowRight'))*dt*1.28
+  if(turn)view.turn(turn)
   const yaw=view.facing()??local.yaw+turn
   const f=ahead+down('KeyW')+down('ArrowUp')-down('KeyS')-down('ArrowDown')
   const r=side+down('KeyD')-down('KeyA')
-  const stride=roamSpeed*dt/Math.max(1,Math.hypot(f,r)),c=Math.cos(yaw),s=Math.sin(yaw)
-  const next=move(local.x,local.z,(s*f-c*r)*stride,(c*f+s*r)*stride)
+  // Ease into the requested direction in camera space. Stop at release,
+  // so a key tap never leaves the ghost coasting into a conversation.
+  const scale=1/Math.max(1,Math.hypot(f,r)),blend=1-Math.exp(-22*dt)
+  forward=f?forward+(f*scale-forward)*blend:0
+  strafe=r?strafe+(r*scale-strafe)*blend:0
+  const stride=roamSpeed*dt,c=Math.cos(yaw),s=Math.sin(yaw)
+  const next=move(local.x,local.z,(s*forward-c*strafe)*stride,(c*forward+s*strafe)*stride)
   // Bound speculation even if an acknowledgement takes several seconds.
   if(Math.hypot(next.x-base.x,next.z-base.z)<.98)Object.assign(local,next)
   local.yaw=yaw

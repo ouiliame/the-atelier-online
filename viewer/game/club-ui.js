@@ -343,5 +343,5 @@ export function clubUI({body,elem,div,head,line,button,go,state,mine,who,label,c
  const views={clubs:overview,ideas:()=>{
   body.append(link('clubs','← Clubs'),head('Start a club'),line('Choose an activity and write your own plan. You need company to host.','lede'));templates()
  },program:programView,compose:composer,club:clubView,skills:skillView}
- return {teaser,summary,tick,updateDraft,editing,draw:tab=>views[tab]?.(),active:tab=>Object.hasOwn(views,tab)}
+ return {showClub,showProgram,change,teaser,summary,tick,updateDraft,editing,draw:tab=>views[tab]?.(),active:tab=>Object.hasOwn(views,tab)}
 }

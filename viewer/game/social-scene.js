@@ -248,7 +248,7 @@ function pose(g,now,time,dt,all,quiet){
  const desk=p.place==='studio'
  // The equipped studio bench already has its own screens. Only add
  // portables to empty work surfaces, keeping the centre aisle clear.
- g.book.visible=!dest.walking&&dest.pose==='work'&&active!=='read'&&(!desk||Math.abs(dest.x-15)<.2)
+ g.book.visible=!dest.walking&&dest.pose==='work'&&active!=='read'&&active!=='wine'&&(!desk||Math.abs(dest.x-15)<.2)
  if(g.book.visible){
   const front=desk?.45:.368
   g.book.position.set(dest.x+front*sin(dest.yaw),desk?.751:.77,dest.z+front*cos(dest.yaw))
@@ -269,7 +269,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  const overview=lobbyDirector()
  const books=notebooks(),members=new Map(),lens=socialCamera(camera,observing)
  const still=matchMedia('(prefers-reduced-motion: reduce)'),coarse=matchMedia('(pointer:coarse)')
- let selected=null,viewpoint=null,place='table',raf=0,dead=false,ready=false,relations=new Set(),shown=new Set()
+ let self=null,selected=null,viewpoint=null,place='table',raf=0,dead=false,ready=false,relations=new Set(),shown=new Set()
  let width=0,height=0,last=0,time=0,travelling=false,unobstructed=false
  let previousShot='',dissolve=-Infinity
  let origin=Date.now()-performance.now()
@@ -322,6 +322,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  }
  function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[]){
   if(dead)return
+  self=me
   room.sky(replay?'sunset':dayPhase(serverNow),false,replay?null:studioSky(environment,serverNow))
   const now=performance.now()
   if(Number.isFinite(serverNow)){
@@ -419,10 +420,15 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   if(dead)return
   raf=requestAnimationFrame(frame)
   if(document.hidden||width<1||height<1)return
-  if(t-last<(travelling?24:still.matches?66:32))return
+  const target=opening?null:members.get(selected)
+  const driving=!!target?.p.human&&target.p.id===self&&!observing
+  // Give direct steering the display's next frame, up to 60 Hz. Preserve
+  // the room's lower idle rate for the menu, observers and a still view.
+  const steering=driving&&(target.local||target.walking||lens.changed()||travelling)
+  if(t-last<(steering?15:travelling?24:still.matches?66:32))return
   const dt=last?min(.115,(t-last)/1000):.016
   last=t;time+=dt
-  const now=t+origin,target=opening?null:members.get(selected)
+  const now=t+origin
   if(target)place=target.p.place
   const location=opening?overview.tick(members,time,still.matches):place
   const group=[]
@@ -442,7 +448,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   if(firstPerson)target.root.visible=false
   if(opening)travelling=lens.backdrop(location,overview.elapsed(time),still.matches,overview.focus(),overview.take())
   else{
-   travelling=lens.compose(shot,group,target,time,dt,still.matches,world.exhibit||world.placed['side-0'],firstPerson)
+   travelling=lens.compose(shot,group,target,time,dt,still.matches,world.exhibit||world.placed['side-0'],firstPerson,driving)
   }
   // Paths can briefly overlap, especially when a guest walks through
   // the landing. Keep the lens clear of hair and faces during the pass.
@@ -496,5 +502,5 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   books.dispose();art.dispose();activities.dispose();crafted.dispose()
   renderer.dispose()
  }
- return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,resetLook:lens.resetLook,facing:lens.facing,predict,openView}
+ return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView}
 }

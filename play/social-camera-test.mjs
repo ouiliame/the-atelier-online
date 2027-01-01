@@ -151,4 +151,71 @@ for(const [w,h] of [[390,844],[320,568],[1440,900],[844,390]]){
  broadcast.resize(w,h,true)
  assert.deepEqual(camera.view,full)
 }
-console.log('Camera checks passed for both lobby takes, live shot selection, reduced motion, walks, all seats, resumed visits and full-window framing.')
+// Drive our own ghost. Observers and owners continue to use the film
+// camera above, even when they are following a visiting human.
+for(const [w,h] of [[2560,1234],[390,844]]){
+ const camera=new PerspectiveCamera(54,1,.035,15500),lens=socialCamera(camera)
+ const g=guest(landing.id,0)
+ g.p.human=true
+ const frame=(first=false,still=false)=>lens.compose('entry',[g],g,0,1/60,still,null,first,true)
+ lens.resize(w,h,false,true)
+ frame()
+ assert(camera.position.y>2.4)
+ const head=g.root.position.clone().setY(1.55)
+ assert(lens.visible(head)&&camera.position.distanceTo(head)>2.5)
+ assert(Math.abs(head.clone().project(camera).y)<.6)
+ for(const first of [false,true]){
+  frame(first)
+  const {fov}=camera,initial=lens.facing()
+  const touch=w<760
+  lens.pan(160,-10,touch)
+  frame(first)
+  const drag=lens.facing()-initial
+  assert(drag>.2&&drag<(touch?.55:.3),'Over-sensitive drag')
+  assert.equal(lens.changed(),false)
+  const yaw=lens.facing(),dir=camera.getWorldDirection(new Vector3())
+  // No spin after the last drag event. Pose updates and panel resizes
+  // must not cause a recenter, fisheye effect or first-person head bob.
+  g.heading=-2.4
+  g.p.roam={}
+  lens.resize(w,h)
+  for(let i=0;i<60;i++){
+   frame(first,i>30)
+   assert.equal(lens.facing(),yaw)
+   assert(camera.getWorldDirection(new Vector3()).distanceTo(dir)<1e-6)
+   assert.equal(camera.fov,fov)
+   if(first)assert.equal(camera.position.y,1.55)
+  }
+  assert(fov<=72)
+  frame(!first)
+  assert.equal(lens.facing(),yaw,'Switching views lost heading')
+ }
+ lens.compose('entry',[g],g,0,.016,false,null,false,false)
+ assert.equal(lens.facing(),null,'An observer cannot steer another ghost')
+}
+
+// Exercise the whole route, especially the pillars by the kitchen. A
+// binary line-of-sight boom can retract by over two metres in one frame.
+for(const room of rooms){
+ const camera=new PerspectiveCamera(54,1,.035,15500),lens=socialCamera(camera)
+ lens.resize(2560,1234,false,true)
+ const trip=planTrip({place:landing.id,slot:0},room.id,0,0)
+ const frame=g=>{
+  g.p.human=true
+  lens.compose(g.p.place,[g],g,0,1/60,false,null,false,true)
+ }
+ frame(guest('entry',0))
+ for(let t=0;t<trip.end;t+=1000/60){
+  const prior=camera.position.clone(),g=guest(room.id,0,t,trip)
+  frame(g)
+  assert(camera.position.distanceTo(prior)<.22,room.id+' orbit jump at '+t)
+  assert(lens.visible(g.root.position.clone().setY(1.55)),room.id+' ghost behind wall at '+t)
+ }
+ const g=guest(room.id,0,100,trip)
+ frame(g)
+ lens.pan(30,3)
+ const manual=lens.facing()
+ frame(guest(room.id,0,trip.end-100,trip))
+ assert.equal(lens.facing(),manual,'Auto route overrode a manual turn')
+}
+console.log('Camera checks passed for ghost orbit, first person, drag, both lobby takes, live shot selection, reduced motion, walks, all seats, resumed visits and full-window framing.')

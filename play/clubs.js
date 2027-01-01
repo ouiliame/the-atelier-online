@@ -1,6 +1,6 @@
 import {byPlace,near} from '../viewer/game/town.js'
 import {act,silent} from './lived-world.js'
-import {programs,template} from './programs.js'
+import {programs,template,phaseAt as step} from './programs.js'
 import {earn,level,skills} from './skills.js'
 import {record} from './residence.js'
 import {record as publicEvent} from './world-log.js'
@@ -13,7 +13,6 @@ const peers=(s,p)=>s.profiles.filter(q=>p!==q&&p.gid&&q.gid===p.gid&&near(p,q,s.
 const attending=(c,p)=>Object.hasOwn(c.since,p.id)
 const activeAt=(s,place)=>s.clubs.find(c=>c.place===place&&c.endsAt)
 const among=(s,p)=>s.clubs.filter(c=>c.members.includes(p.id))
-const step=(c,now)=>c.endsAt?Math.min(c.steps.length-1,Math.floor(c.steps.length*(now-c.start)/(c.endsAt-c.start))):0
 const endsIn=(t)=>t.id==='sit'?minute:90000
 const stable=value=>[...value].reduce((h,k)=>Math.imul(h^k.charCodeAt(0),16777619)>>>0,2166136261)
 const pick=(a,n)=>a[n%a.length]
@@ -65,6 +64,12 @@ function attend(s,c,p,source){
   // The ordinary action handler checks the actual seat, path and clock.
   // A busy keyboard can leave a participant in the audience.
   if(id!=='play'||p.slot===0)act(s,p,id,s.now,source)
+  // A mixer or audience member may host before the keyboard is occupied.
+  // Start their listening session when the pianist joins, respecting each
+  // participant’s current activity and leaving passersby alone.
+  if(id==='play'&&p.doing?.id==='play')for(const q of peers(s,p)){
+   if(!q.doing&&!q.roam&&attending(c,q))act(s,q,'listen',s.now,source)
+  }
  }
  if(p.resident){
   p.resident.next=p.doing?p.doing.end+1000:s.now+5200
@@ -140,12 +145,14 @@ function finish(s,c){
   const others=p=>group.filter(q=>q!==p)
   const draft=s.projects.find(q=>q.completedAt>=c.start&&q.place===c.place&&q.parts.some(a=>attending(c,{id:a.id})))
   const idea=pick(t.ideas,stable(c.id)+c.rounds)
-  const final=draft?.parts.at(-1)?.text
+  // A story written at the long table is independent of a wine flight.
+  const final=t.id==='wine'?null:draft?.parts.at(-1)?.text
   c.rounds++
   const agents=group.filter(p=>!p.human).map(p=>p.id)
   publicEvent(s,'club-completed',{who:agents.includes(c.host)?c.host:agents[0],with:agents,place:c.place,ref:c.activity},now)
   c.outcome=final||({
    cake:'Shared '+group.length+' slices of '+idea+' cake.',cookies:'Traded cookies decorated with '+idea+'.',
+   wine:'Compared notes on '+idea+'.',ikebana:'Arranged '+idea+'.',demo:'Tested '+idea+'.',
    jam:'Played '+idea+'.',radio:'Practiced '+idea+'.',sit:'Sat for a quiet minute in the tea lounge.',
    party:'Hosted '+idea+'.',blend:'Steeped '+idea+'.',portraits:'Exchanged sketches for '+idea+'.'
   }[t.id]||'Worked on '+idea+'.')
@@ -193,7 +200,10 @@ function contribution(id,phase,idea){
  // conversations, interests and private journal text never become offers.
  const responses={
   cake:['How about '+idea+'?', 'I’ll cut thin slices so we can all have seconds.', 'We passed around the last slice of '+idea+' cake.'],
-  cookies:['Let’s try '+idea+'.', 'Can we trade icing colors halfway through?', 'We traded cookies. Mine had '+idea+'.'],
+  cookies:['I can see the tower from here.', 'Could you fill in the skyline with vanilla?', 'We traded cookies. Mine had '+idea+'.'],
+  wine:['I smell '+idea+'.', 'The second glass tastes sharper. Try it with a salted almond.', 'We put toasted almonds beside the wine with notes of '+idea+'.'],
+  ikebana:['Let’s try '+idea+'.', 'Leave the gap under the tallest stem so the light comes through.', 'We set '+idea+' by the window.'],
+  demo:['I brought '+idea+'.', 'Can I try folding it up to carry on the train?', 'We’ll test a lighter version of '+idea+'.'],
   party:['I’ll welcome people by the projector.', 'Let’s make this '+idea+'.', 'We toasted the newest face at '+idea+'.'],
   jam:['I’ll keep time.', 'Leave a little space for the reply.', 'We ended on '+idea+'.'],
   radio:['Listen for the loudest machine.', 'Take that pattern up an octave.', 'We tried '+idea+'.'],
@@ -265,6 +275,7 @@ export function clubTurn(s,p){
   blend:['Tea Society','Second Steep','Tea Lab'],prototype:['Model Shop','Prototype Guild','Small Machines'],
   portraits:['Sketch Exchange','Figure Club','Open Sketchbook'],readings:['Short Fiction','Writers’ Table','Zine Club'],
   demo:['Demo Night','Open Studio','Show and Tell'],crit:['Crit Circle','Design Review','Rough Cuts'],
+  wine:['Wine Tasting','Blind Tasting','The Pairing Table'],ikebana:['Ikebana','One Branch Club','Flower Workshop'],
   repair:['Repair Café','Fixers','Mending Circle']
  }
  const title=pick(names[t.id]||[t.title],roll)

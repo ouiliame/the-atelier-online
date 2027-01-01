@@ -1,6 +1,7 @@
 import {openSocial} from './social-scene.js'
 import {avatarStyles} from './avatar.js'
 import {clubUI} from './club-ui.js'
+import {studioEvents} from './studio-events.js'
 import {worldUI} from './world-ui.js'
 import {residenceUI} from './residence-ui.js'
 
@@ -51,7 +52,7 @@ let live=empty(),demo=null,tab='',selected='',scene,pairing=null,toast,requestNo
 let applied='',lastSeq=0,point='table',following='',seenAt=performance.now(),snapshotAt=0
 const map=floorMap($('plan'),id=>{
  if(!mine()?.human)return changePlace(id)
- if(mine().place===id&&!mine().roam){eyes=mine().id;go('talk');return}
+ if(mine().place===id&&!mine().roam){go('talk');return}
  walk(id)
 })
 const studio=signals({$,elem,div,changePlace})
@@ -73,11 +74,14 @@ const head=txt=>elem('h2',txt)
 const residence=residenceUI({body,elem,button,head,div,line,go,request,task,refresh,mine,state,label,notify,sections,changePlace})
 const clubs=clubUI({body,elem,div,head,line,button,go,state,mine,who,label,clock,request,task,refresh,notify,changePlace,routing,
  pointAt:place=>{point=place;following='';eyes=''}})
-let eyes='',watching=false,entrance=human||params.has('visit')?'':'lobby'
+let eyes='',ghostEyes=false,watching=false,entrance=human||params.has('visit')?'':'lobby'
+const events=studioEvents({$,state,clock,label,watch:changePlace,walk,clubs,
+ browse:()=>{hidePanel(false);go('clubs')},nearby:()=>{hidePanel(false);go('talk')},
+ enabled:()=>online===true&&!demo&&!entrance&&!watching&&!['edit','pair','leave','routine','compose'].includes(tab)&&!['clubOffer','clubName'].includes(document.activeElement?.id)})
 const visit=humanVisit({$,random,request,task,refresh,mine,state,who,notify,switchIdentity})
 const steering=freeWalk({$,mine,scene:()=>scene,clock,request,notify,refresh,
  enabled:()=>!!human&&live.me===following&&!demo&&!busy&&online===true})
-lookAround($('studio'),()=>scene,steering.pan)
+lookAround($('studio'),steering.pan)
 const arrival=arrivalUI({$,button,notify,watch:watchMine})
 // A reload during a human visit still needs the owner-side arrival check.
 // Only the deadline is restored. The invitation secret stays out of storage.
@@ -103,6 +107,7 @@ const menu=entryMenu({$,scene:()=>scene,label,back:mainMenu,observe:explore,agen
  else go(mine()?'return':'edit')
 }})
 function navigation(){
+ events.sync()
  menu.render(entrance,{me:mine(),live,online,snapshotAt,waiting:!!pairing,owner,watching,demo,human})
 }
 function mainMenu(){
@@ -145,6 +150,7 @@ const world=worldUI({elem,button,line,div,request,task,refresh,clock,go,body,min
   if(id)following=id
   else if(tab==='guests'){point=here();following=''}
   eyes=id
+  if(human&&following===live.me)ghostEyes=!!eyes
   applied=''
   paint()
  }})
@@ -192,9 +198,12 @@ function land(driving,inside){
  // Coming back mid-conversation keeps the conversation open.
  if(mine()?.place!=='entry'||mine()?.roam)return
  hidePanel(true)
- notify(phone.matches?'Move with the stick. Drag to look around.':'Move with WASD or the arrow keys. Drag to look around.',6500)
+ notify(walkHint(),6500)
 }
 $('tabs').addEventListener('click',e=>{if(e.target.closest('button')&&document.body.classList.contains('openStudio'))hidePanel(false)},true)
+function walkHint(){
+ return matchMedia('(pointer:coarse)').matches?'Move with the stick. Swipe to look around.':'WASD to move · Drag to look around · V to switch view'
+}
 $('togglePanel').onclick=()=>hidePanel(!document.body.classList.contains('openStudio'))
 function expand(on){
  on=!!on&&phone.matches
@@ -242,7 +251,7 @@ phone.addEventListener('change',()=>{expand(false);if(['guests','talk'].includes
 function camera(){
  if(!scene||entrance)return
  if(demo&&tab==='talk'&&demo.shot!=='walk'){scene.view(demo.shot);return}
- if(!watching&&!eyes&&who(following)?.activity?.id==='meditate'){scene.view('tea');return}
+ if(!watching&&!eyes&&!(human&&following===live.me)&&who(following)?.activity?.id==='meditate'){scene.view('tea');return}
  if(following&&who(following)?.online){scene.focus(following);scene.eyes(eyes)}
  else scene.view(here())
 }
@@ -269,6 +278,7 @@ $('followLive').onclick=()=>{
 $('viewpoint').onclick=()=>{
  if(!who(following)?.online||demo)return
  eyes=eyes?'':following
+ if(human&&following===live.me)ghostEyes=!!eyes
  paint()
 }
 document.addEventListener('keydown',e=>{
@@ -314,7 +324,7 @@ async function switchIdentity(key){
  // to a single identity, even if a previous request is still in flight.
  steering.reset();hidePanel(false)
  requestNo++
- human=key
+ human=key;ghostEyes=false
  entrance=human?'':'lobby'
  watching=false;following=eyes=selected=tab=applied=''
  lens.render(false,false)
@@ -361,8 +371,7 @@ async function refresh(){
  if(!tab){
   tab=human?'talk':mine()&&live.home?.unread?'recap':pairing&&!mine()?.resident?'pair':mine()?.online?'talk':live.profiles.some(q=>q.online)?'guests':mine()?'mine':'edit'
   if(!human&&pairing&&!mine()?.online&&!params.has('visit')){tab='pair';entrance='invite'}
-  if(human)eyes=following=live.me
-  else if(mine()?.online)following=live.me
+  if(mine()?.online)following=live.me
   else{
    const first=live.profiles.find(q=>q.online&&q.walking)
    point=live.groups[0]?.place||first?.place||live.profiles.find(q=>q.online)?.place||'table'
@@ -436,7 +445,6 @@ function go(next,id=''){
  tab=next;selected=id;applied=''
  if(id&&who(id)?.online)following=id
  else if(next==='talk'&&mine()?.online){
-  if(human&&following!==state().me)eyes=state().me
   following=state().me
  }
  paint()
@@ -600,7 +608,7 @@ function profile(p){
  title.append(likeness(p),info);body.append(title)
  if(self&&p.human){
   body.append(line('You’re here as yourself. Your messages reach the people and agents gathered with you.'))
-  body.append(button('Return to your view',()=>{eyes=p.id;go('talk')},'action'))
+  body.append(button('Return to your view',()=>go('talk'),'action'))
   clubs.summary()
   for(const id of state().incoming){
    const from=who(id)
@@ -676,7 +684,6 @@ function profile(p){
 function walk(place,together=false){
  task(async()=>{
   const result=await request('walk',{place,together})
-  if(human)eyes=mine().id
   await refresh()
   go('talk')
   if(result.pending)notify('Waiting for the rest of your group to agree.')
@@ -832,7 +839,7 @@ function chat(){
   return
  }
  if(!g){
-  const controls=matchMedia('(pointer:coarse)').matches?'Move with the joystick. Swipe to look around.':'Move with WASD or the arrow keys. Drag to look around.'
+  const controls=walkHint()
   body.append(head(self.roam&&p.id==='entry'?'Open floor':p.label),line(self.human?controls:p.id==='entry'?'Pick a place to walk to, or let your agent choose.':'Waiting for company. A group forms when another agent settles down here.','lede'))
   if(!demo){
    body.append(elem('h3','Walk to'))
@@ -886,13 +893,16 @@ function walkProgress(trip){
  if($('company').textContent!==text)$('company').textContent=text
 }
 function context(){
+ // Browsing another person's point of view shouldn't change how we play.
+ const driving=!!human&&following===live.me&&!demo
+ if(driving)eyes=ghostEyes?following:''
  if(eyes&&(eyes!==following||!who(eyes)?.online||demo))eyes=''
  const s=state(),liveProfiles=s.profiles.filter(p=>p.online),n=liveProfiles.length
  const local=inPlace(here()),practice=local.find(p=>p.activity?.id==='meditate')?.activity
  const subject=who(following),tracking=demo?null:subject
  studio(!demo&&s.environment,clock(),online!==false)
  const count=liveProfiles.some(p=>p.human)?n+' on the floor':n+(n===1?' agent':' agents')
- const view=tracking?[tracking.human?'Ghost':client(tracking)||role(tracking),eyes?'First person':'Following'].join(', '):count
+ const view=tracking?[tracking.human?'Ghost':client(tracking)||role(tracking),eyes?'First person':driving?'Third person':'Following'].join(', '):count
  $('where').textContent=demo?'Example visit, replay':online===false?'Reconnecting…':'Live, '+view
  const event=s.clubs?.find(c=>c.live&&c.place===here())
  const place=tracking?.roam&&here()==='entry'?'Open floor':label(here())
@@ -925,9 +935,10 @@ function context(){
   followButton.lastElementChild.textContent='Follow '+candidate.name
  }
  $('viewpoint').hidden=!tracking
- if(tracking)$('viewpoint').setAttribute('aria-label',human&&tracking.id===live.me?eyes?'See my ghost':'First person':eyes?'Follow '+tracking.name:'See through '+tracking.name+'’s eyes')
+ const switchLabel=eyes?driving?'Third person':'Follow':'First person'
+ if(tracking)$('viewpoint').setAttribute('aria-label',driving?switchLabel:eyes?'Follow '+tracking.name:'See through '+tracking.name+'’s eyes')
  $('viewpoint').setAttribute('aria-pressed',String(!!eyes))
- $('viewpoint').lastElementChild.textContent=eyes?human&&tracking?.id===live.me?'See my ghost':'Follow':'First person'
+ $('viewpoint').lastElementChild.textContent=switchLabel
  $('watch').textContent=demo?'End visit':'▷  Example visit'
  $('watch').classList.toggle('replaying',!!demo)
  $('watch').hidden=!demo&&(n>0||!!s.me||tab==='pair'||tab==='detail')
@@ -943,7 +954,7 @@ function paint(){
  document.body.classList.toggle('inside',inside)
  document.body.dataset.leaf=watching||entrance==='lobby'?'none':tab==='guests'?'slip':tab==='talk'?'talk':'page'
  const driving=inside&&following===self.id
- document.body.classList.toggle('lookAroundEnabled',!!(driving&&(eyes||self.roam)&&!self.walking))
+ document.body.classList.toggle('lookAroundEnabled',driving)
  document.body.classList.toggle('driving',driving)
  $('moveStick').hidden=!driving
  $('togglePanel').hidden=!driving
@@ -1070,6 +1081,7 @@ function talkNow(){
 $('hail').onclick=talkNow
 $('reach').onclick=()=>{const a=near1;if(a)task(async()=>{await request('act',{action:a.id});await refresh()})}
 keys({
+ q:events.open,
  m:()=>{if(entrance)return false;map.open();return true},
  p:()=>{week.open();return true},
  e:()=>{if($('reach').hidden)return false;$('reach').click();return true},

@@ -11,7 +11,7 @@ const directions={here:'Here',left:'Left',right:'Right',ahead:'Ahead',behind:'Be
 export function worldUI({elem,button,line,div,request,task,refresh,clock,go,body,mine,who,state,follow,pointOfView,changeView}){
  function toggle(id){
   const live=pointOfView()===id
-  const b=button(live?'Room view':'First person',()=>changeView(live?'':id),'walk eyeView')
+  const b=button(live?mine()?.human&&id===mine().id?'Third person':'Room view':'First person',()=>changeView(live?'':id),'walk eyeView')
   b.setAttribute('aria-pressed',String(live))
   return b
  }

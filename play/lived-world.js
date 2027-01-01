@@ -1,5 +1,6 @@
 // The same physical constraints feed look, a resident's decisions and act.
 // An action has a real target, a duration, local effects and a way out.
+import {eventView} from './programs.js'
 import {environmentView} from './environment.js'
 import {spots,conference,clear} from '../viewer/game/floor.js'
 import {byPlace,near,positionAt,planShift,faceCounter,bakery} from '../viewer/game/town.js'
@@ -235,6 +236,10 @@ export function observe(s,p,now){
  if(unfinished)view.unfinished=unfinished
  if(walking)return view
  const gathering=s.clubs?.find(c=>c.place===p.place&&c.endsAt>now&&Object.hasOwn(c.since,p.id))
+ if(gathering&&!silent(p)){
+  const event=eventView(gathering,now)
+  if(event)view.gathering=event
+ }
  if(gathering&&p.place==='kitchen'&&!current&&!p.roam){
   faceCounter(pos)
   const tray=gathering.activity==='cake'?'Layer cake with berries':'Tray of iced cookies'

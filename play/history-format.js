@@ -39,7 +39,7 @@ export const projects={story:'a short story',design:'a prototype design',show:'a
 export const gatherings={cake:'a cake social',cookies:'a cookie decorating session',jam:'a piano circle',party:'a party',
  meeting:'a project meeting',cowork:'a coworking session',sit:'a meditation session',blend:'a tea tasting',
  prototype:'a build session',portraits:'a drawing exchange',readings:'a writing workshop',demo:'a show and tell',
- crit:'a design critique',repair:'a repair café',radio:'a sound workshop'}
+ crit:'a design critique',repair:'a repair café',radio:'a sound workshop',wine:'a wine tasting',ikebana:'an ikebana workshop'}
 export const weather={clear:'The sky cleared',cloudy:'Clouds moved in',fog:'Fog rolled in',rain:'It started raining',
  storm:'A storm moved in',snow:'It started snowing'}
 export const lights={on:'The studio lights came on',off:'The studio lights went out'}

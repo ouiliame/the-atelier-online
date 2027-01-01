@@ -1,6 +1,7 @@
 // Countertops, seats, and rugs are all walk obstacles. Only objects tall
 // enough to hide someone's face are obstructions for a tracking camera.
 import * as T from 'three'
+import {ghostCamera} from './ghost-camera.js'
 import {footprint,teaTable,conference} from './floor.js'
 import {bakery,byPlace} from './town.js'
 import {herbAt} from './agent-day.js'
@@ -120,6 +121,8 @@ export function lobbyDirector(){
 export function socialCamera(camera,observing=false){
  const eye=V(),aim=V(),nextEye=V(),nextAim=V(),candidate=V()
  let heading=null,turn=0,first=true,key='',right=0
+ const ghost=ghostCamera(camera,eye,aim,clearLine,blocks)
+ const driving=()=>key.startsWith('drive:')
  let width=1,height=1,aspect=1,available=1,fullView=observing,owner=false
  function resize(w,h,watching=false,lobby=false){
   owner=watching&&!observing
@@ -203,15 +206,8 @@ export function socialCamera(camera,observing=false){
  // A world-space view from the portrait's eye plane. Keep the horizon
  // level and let the neck turn deliberately when someone speaks. Copying
  // the full head quaternion would send every blink and nod to the viewer.
- let gaze=0,pitch=0,manual=null
- function pan(dx,dy){
-  if(!key.startsWith('eyes:'))return
-  if(!manual)manual={yaw:gaze,pitch}
-  manual.yaw+=dx*.006
-  manual.pitch=clamp(manual.pitch+dy*.005,-1.15,1.12)
- }
- function resetLook(){manual=null}
- function facing(){return key.startsWith('eyes:')?manual?.yaw??gaze:null}
+ let gaze=0,pitch=0
+ function facing(){return driving()?ghost.facing():null}
  function throughEyes(place,group,g,dt,still){
   const {position:a,rotation}=g.root,walk=g.walking
   // A background tab can miss an entire walk. Do not ease from the
@@ -274,11 +270,10 @@ export function socialCamera(camera,observing=false){
    }
   }
   const dx=nextAim.x-eye.x,dz=nextAim.z-eye.z
-  if(cut||!g.p.human||walk)manual=null
-  const goal=manual?.yaw??atan2(dx,dz),tilt=manual?.pitch??atan2(nextAim.y-eye.y,hypot(dx,dz))
+  const goal=atan2(dx,dz),tilt=atan2(nextAim.y-eye.y,hypot(dx,dz))
   if(cut||still){gaze=goal;pitch=tilt}
   else{
-   const k=1-Math.exp(-dt*(manual?23:walk?10:6))
+   const k=1-Math.exp(-dt*(walk?10:6))
    gaze+=clamp(arc(goal-gaze)*k,-4.2*dt,4.2*dt)
    pitch=lerp(pitch,tilt,k)
   }
@@ -307,7 +302,13 @@ export function socialCamera(camera,observing=false){
   candidate.lerp(nextEye,1-reach)
   if(clearLine(nextAim,candidate,.065)>=clearLine(nextAim,nextEye,.065))nextEye.copy(candidate)
  }
- function compose(place,group,follow,t,dt,still,exhibit,firstPerson=false){
+ function compose(place,group,follow,t,dt,still,exhibit,firstPerson=false,ownGhost=false){
+  if(ownGhost&&follow?.p.human){
+   const id='drive:'+follow.p.id
+   const moving=ghost.compose(follow,firstPerson,key!==id,width,height,dt,still)
+   first=false;key=id;heading=null;turn=0
+   return moving
+  }
   if(firstPerson&&follow)return throughEyes(place,group,follow,dt,still)
   const walking=follow?.walking||!!(follow?.p.human&&(follow.local||follow.p.roam))
   // The oak doorway is lower than the trailing camera. Cut across the
@@ -321,7 +322,7 @@ export function socialCamera(camera,observing=false){
   const d=still?0:phase<20?smoothstep(phase,0,travel):1-smoothstep(phase,20,20+travel)
   // A change of place or subject is an edit. A walk under continuous
   // observation stays on the same boom, even while rounding corners.
-  const switchLens=change&&(observing||miniature||atDoor||key==='inside'||key==='exhibit'||key==='nozzle'||key.startsWith('eyes:'))
+  const switchLens=change&&(observing||miniature||atDoor||key==='inside'||key==='exhibit'||key==='nozzle'||key.startsWith('eyes:')||driving())
   if(observing&&change){heading=null;turn=0}
   key=code
   let span
@@ -467,5 +468,5 @@ export function socialCamera(camera,observing=false){
   return !!(follow?.walking||follow?.local)||eye.distanceToSquared(nextEye)+aim.distanceToSquared(nextAim)>.0025
  }
  function visible(p){return clearLine(eye,p)>.997}
- return {resize,compose,backdrop,visible,pan,resetLook,facing}
+ return {resize,compose,backdrop,visible,pan:ghost.pan,turn:ghost.turn,changed:ghost.changed,facing}
 }

@@ -20,10 +20,13 @@ export function activityAt(g,now){
  if(g.walking)return null
  if(a&&a.start<=now&&now<a.end)return a
  const c=g.club
- if(!c||now>=c.endsAt||c.step<c.steps.length-1)return null
+ if(!c||now<c.start||now>=c.endsAt)return null
+ if(c.activity==='wine'||c.activity==='ikebana'||c.activity==='cookies')
+  return {id:c.activity,start:c.start,end:c.endsAt}
+ if(c.step<c.steps.length-1)return null
  // The gesture at the end of a gathering belongs to the hosted routine.
  // Never displace a walking agent or an activity they chose themselves.
- const id=c.activity==='cookies'?'cookie':c.activity==='cake'?'serve':c.activity==='party'?'toast':null
+ const id=c.activity==='cake'?'serve':c.activity==='party'?'toast':null
  if(id)return {id,start:c.endsAt-(c.endsAt-c.start)/c.steps.length,end:c.endsAt}
  return null
 }
@@ -321,6 +324,145 @@ function offerCake(g,t){
  r.neck.rotateX(.124*(1-wave))
 }
 
+// Event props share the actor's lifetime. Bake colours into the geometry,
+// allocate on first attendance and release the material when the avatar
+// disposes each geometry. No per-frame meshes or extra lights.
+function eventProp(parent,name,build){
+ const group=new T.Group()
+ group.name=name
+ const kit=tools(group)
+ build(kit)
+ kit.flush()
+ for(const mesh of group.children){
+  mesh.castShadow=mesh.receiveShadow=false
+  mesh.geometry.addEventListener('dispose',()=>mesh.material.dispose())
+ }
+ parent.add(group)
+ return group
+}
+
+// A palm-up hold can put nearly half a turn between two adjacent
+// skinning bones. Spread that roll along the forearm so a linear skin
+// blend never pinches the wrist. Roll around the bone axis only, keeping
+// the solved wrist and the prop in the same world-space positions.
+function openPalm(m){
+ const q=m.twist.quaternion
+ const turn=(tau+m.s*2*Math.atan2(q.y,q.w))%tau*m.s
+ const delta=Q(0,turn*.37)
+ m.fore.quaternion.multiply(delta)
+ m.fore.q.multiply(delta)
+ delta.invert()
+ m.hand.quaternion.premultiply(delta)
+ m.twist.quaternion.premultiply(delta).premultiply(delta)
+ m.twist.q.multiply(delta)
+}
+
+function tasting(g,age,progress){
+ const r=g.actor.tagRig,m=r.limbs[0]
+ if(!g.glass){
+  g.glass=eventProp(g.root,'Wine tasting',kit=>{
+   kit.lathe([0,0,0],[[0,-.065],[.034,-.065],[.035,-.062],[.008,-.057],[.003,-.049],[.003,.015],[.013,.024],[.03,.031],[.04,.047],[.043,.066],[.039,.093],[.033,.119]],0xe7ecfa,'glaze',20)
+   kit.band([0,0,.119],.033,.0012,0xfcebd1,'metal')
+   kit.lathe([0,0,0],[[0,.023],[.015,.026],[.029,.033],[.039,.048],[.041,.063],[0,.063]],0x8a1336,'satin',20)
+  })
+  const glass=g.glass.children[0].material
+  Object.assign(glass,{transparent:true,opacity:.29,depthWrite:false,roughness:.1})
+ }
+ const lift=ease((age+g.phase)%12,1.6,3.5,6.6,8.26)
+ const swirl=progress>.3&&progress<.67?.025*lift:0
+ const toast=progress>.67?lift:0
+ const rot=[0,.52+.44*lift-.6*toast,PI/2]
+ const offset=V(0,-.043,.059).applyQuaternion(Q(...rot))
+ const center=V(-.161+.04*lift+swirl*cos(age*4),.909+.174*lift,.274+.139*toast-.06*lift+swirl*sin(age*4))
+ reach(r,m,center.sub(offset),rot,V(-.62,-1,-.47),false,true,0)
+ openPalm(m)
+ grip(m,.82,.68)
+ g.glass.visible=true
+ g.glass.position.copy(m.hand.p).add(offset)
+ g.glass.rotation.set(0,0,0)
+ r.neck.rotateX(.15-.06*lift)
+}
+
+function arrange(g,age,progress){
+ if(!g.bowl){
+  const shade=[0x2f4d4c,0x483338,0x303749,0x6e432f][g.p.slot]
+  g.bowl=eventProp(g.root,'Low stoneware bowl',kit=>{
+   kit.lathe([0,0,0],[[0,0],[.064,0],[.105,.029],[.113,.063],[.109,.065],[.105,.059],[.093,.03],[0,.03]],shade,'glaze')
+   kit.cylinder([0,0,.041],.1,.003,0x304446,'glaze',24)
+   kit.cord([[.016,0,.034],[.004,.01,.112],[-.09,.02,.223],[-.141,.042,.36],[-.19,.044,.393]],.004,0x6b5237,'glaze',14)
+   kit.cord([[-.09,.02,.223],[-.159,0,.247],[-.21,.006,.3]],.0027,0x705435,'glaze',7)
+   for(const [x,y,z] of [[-.176,.006,.258],[-.193,.045,.395],[-.061,.02,.197],[-.128,.03,.31]]){
+    kit.ball([x,y,z],[.033,.012,.005],0x748341,'glaze',[.18,.49,-.19],7)
+   }
+  })
+  g.flowers=eventProp(g.bowl,'Camellias',kit=>{
+   for(const [x,y,z] of [[.069,.032,.243],[.144,-.01,.158],[-.038,-.044,.134]]){
+    kit.cord([[0,0,.04],[x*.48,y*.5,z*.77],[x,y,z]],.003,0x526c34,'glaze',6)
+    for(let i=0;i<8;i++){
+     const a=i*2.4
+     kit.ball([x+.018*cos(a),y+.018*sin(a),z+.003*i],[.021,.013,.007],i%2?0xffdfc4:0xf3897c,'glaze',[.18,-.57,a],7)
+    }
+    kit.ball([x,y,z+.014],[.013,.013,.014],0xffc260,'glaze',undefined,7)
+   }
+  })
+ }
+ const r=g.actor.tagRig
+ const turn=progress>.66?.74:.15
+ const height=1.027+.017*sin(age*1.25+g.phase)
+ const yaw=.11*sin(g.phase)+turn*sin(age*.56)
+ for(const m of r.limbs){
+  const x=m.s*.108
+  reach(r,m,V(x*cos(yaw),height,.262-x*sin(yaw)),[0,yaw-m.s*.64,-m.s*2.98],V(m.s*.44,-.81,-.45),false,false,0)
+  openPalm(m)
+  grip(m,.14,.17)
+ }
+ g.bowl.rotation.set(0,yaw,0)
+ g.bowl.position.copy(r.limbs[0].hand.p).lerp(r.limbs[1].hand.p,.5).add(V(0,.02,.053))
+ g.bowl.visible=true
+ g.flowers.visible=progress>.33
+ g.flowers.scale.setScalar(step(progress,.33,.36))
+ r.neck.rotateX(.22)
+}
+
+function decorate(g,age,progress){
+ const point=t=>[.044*t*cos(t*13),.044*t*sin(t*13),.024]
+ if(!g.biscuit){
+  g.biscuit=eventProp(g.root,'Shortbread',kit=>{
+   kit.lathe([0,0,0],[[0,0],[.055,0],[.061,.004],[.061,.014],[.056,.018],[0,.018]],0xc78039,'satin',24)
+   kit.cylinder([0,0,.019],.055,.005,0xffedc8,'satin',24)
+  })
+  g.frosting=eventProp(g.biscuit,'Piped icing',kit=>{
+   kit.cord(Array.from({length:32},(_,i)=>point(i/31)),.0036,[0xb32749,0x49837d,0xf79f37,0x672a49][g.p.slot],'satin',48)
+  }).children[0]
+  g.piping=eventProp(g.root,'Icing bag',kit=>{
+   kit.lathe([0,0,0],[[.002,0],[.009,.024],[.03,.112],[.011,.13],[.026,.149],[0,.15]],0xffd7cd,'satin',12)
+  })
+ }
+ const r=g.actor.tagRig,[right,left]=r.limbs
+ const reveal=step(progress,.63,.76)
+ const draw=step(progress,.13,.63)
+ const wrist=V(.083,1.057+.112*reveal,.253+.143*reveal)
+ reach(r,left,wrist,[0,-.54,-2.98],V(.44,-.81,-.45),false,false,0)
+ openPalm(left)
+ grip(left,.14,.17)
+ g.biscuit.visible=true
+ g.biscuit.position.copy(left.hand.p).add(V(-.039,.03,.072))
+ g.biscuit.rotation.set(.41*reveal,0,0)
+ const geo=g.frosting.geometry
+ geo.setDrawRange(0,Math.floor(geo.index.count*draw/3)*3)
+ const [x,y,z]=point(draw)
+ const tip=V(x,z,-y).add(g.biscuit.position)
+ const rot=[-.24,.34,PI/2]
+ const offset=V(.06,-.089,.05)
+ tip.x-=.19*reveal;tip.y+=.041*reveal+.005*sin(age*1.24);tip.z-=.163*reveal
+ reach(r,right,tip.sub(offset),rot,V(-.54,-.9,-.47),false,true,0)
+ grip(right,.77,.69)
+ g.piping.visible=true
+ g.piping.rotation.set(-.39,0,.54)
+ g.piping.position.copy(right.hand.p).add(offset)
+ r.neck.rotateX(.21*(1-reveal))
+}
+
 function present(g,t){
  const r=g.actor.tagRig,side=sin(.64*t),raise=(.5+.5*cos(t*1.98))**2
  r.neck.rotateY(side*.27)
@@ -349,7 +491,7 @@ function stretch(g,t){
 // instrument listens from their own spot instead of sitting in mid-air.
 function clipFor(g,id){
  switch(id){
-  case 'cookie':return 'snack'
+  case 'wine':return 'sit'
   case 'coffee':case 'snack':return id
   case 'print':return g.p.slot===0?'print':'idle'
   case 'tidy':return 'tune'
@@ -366,6 +508,7 @@ function clipFor(g,id){
 export function activityPose(g,now,t,speed,quiet){
  const current=activityAt(g,now)
  const id=current?.id,age=current?(now-current.start)/1000:0
+ const progress=current?(now-current.start)/(current.end-current.start):0
  const r=g.actor.tagRig,clip=clipFor(g,id)
  r.calm=!!quiet
  const station=clip==='mix'?'sound':clip==='tune'?'sink':id==='snack'&&g.p.slot===2?'fruit':
@@ -378,6 +521,9 @@ export function activityPose(g,now,t,speed,quiet){
  const onMat=g.pose==='meditate'&&y<.125
  if(onMat)g.root.position.y=.125
  if(g.plate)g.plate.visible=false
+ if(g.bowl)g.bowl.visible=false
+ if(g.glass)g.glass.visible=false
+ if(g.biscuit)g.biscuit.visible=g.piping.visible=false
  g.actor.pose(t,speed,clip,age,station)
  if(onMat){
   g.root.position.y=y
@@ -386,6 +532,9 @@ export function activityPose(g,now,t,speed,quiet){
  if(g.pose==='meditate')teaPose(g,current,now,t,quiet)
  if(!current)return false
  switch(id){
+  case 'wine':tasting(g,quiet?0:age,progress);break
+  case 'ikebana':arrange(g,quiet?0:age,progress);break
+  case 'cookies':decorate(g,quiet?0:age,progress);break
   case 'serve':offerCake(g,age);break
   case 'toast':{
    const m=r.limbs[0],{cup}=props(g)
@@ -459,7 +608,9 @@ export function followHands(g){
   }
   case 'serve':follow(left,g.plate);break
   case 'toast':case 'tea':case 'coffee':follow(right,props(g).cup);break
-  case 'cookie':follow(right,g.root.getObjectByName('Chocolate chip cookie'));break
+  case 'wine':follow(right,g.glass);break
+  case 'ikebana':follow(left,g.bowl);break
+  case 'cookies':follow(left,g.biscuit);follow(right,g.piping);break
   case 'snack':
    follow(right,g.root.getObjectByName(g.p.slot===2?'Mandarin':'Chocolate chip cookie'));break
   case 'read':follow(left,props(g).pages);break

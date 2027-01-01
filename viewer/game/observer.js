@@ -9,6 +9,7 @@ import {avatarStyles} from './avatar.js'
 import {during} from './world-ui.js'
 import {chrome,keys} from './chrome.js'
 import {weekPage} from './edition.js'
+import {studioEvents} from './studio-events.js'
 
 const $=id=>document.getElementById(id)
 function elem(tag,text,cls){
@@ -43,9 +44,10 @@ export function startObserver(){
    return r.json()
   }})
  $('thisWeek').onclick=()=>{if(room)week.open()}
- keys({m:()=>{map.open();return true},p:()=>{$('thisWeek').click();return true}})
- const mount=chrome({hold:()=>quiet,delay:3600})
  const clock=()=>state?state.now+performance.now()-stamp:Date.now()
+ const events=studioEvents({$,state:()=>room,clock,label,watch:changePlace,enabled:()=>connected&&!quiet})
+ keys({q:events.open,m:()=>{map.open();return true},p:()=>{$('thisWeek').click();return true}})
+ const mount=chrome({hold:()=>quiet,delay:3600})
  const cast=()=>state?.profiles||[]
  const subject=()=>cast().find(p=>p.id===shot.id)
  const select=p=>cut({id:p.id,place:p.place},false)
@@ -148,6 +150,7 @@ export function startObserver(){
   }
  }
  function paint(){
+  events.sync()
   const p=subject(),now=clock()
   if(p)shot.place=p.place
   const crowd=cast().filter(a=>a.place===shot.place&&!a.walking)
@@ -176,7 +179,7 @@ export function startObserver(){
   else scene?.view(shot.place)
  }
  function clean(on){
-  quiet=on
+  quiet=on;events.sync()
   $('restoreObserver').hidden=!on
   for(const n of [document.querySelector('header'),$('observerBar'),$('context'),$('labels'),$('light')])n.hidden=on
   if(on){$('alert').hidden=true;$('restoreObserver').focus()}
