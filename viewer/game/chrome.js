@@ -66,7 +66,7 @@ export function signs({root,places,choose,read}){
  for(const p of places){
   if(p.id==='entry')continue
   const b=document.createElement('button')
-  b.append(p.label);b.hidden=true;b.onclick=()=>choose(p.id)
+  b.dataset.destination=p.id;b.append(p.label);b.hidden=true;b.onclick=()=>choose(p.id)
   root.append(b);nodes.set(p.id,b)
  }
  let limits={top:90,bottom:200,right:0}

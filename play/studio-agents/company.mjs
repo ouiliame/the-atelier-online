@@ -1,6 +1,7 @@
 // Each visitor starts with a different reason to come. They share a calendar,
 // never a view of each other's private observations or decisions.
-import {line} from '../unfinished.js'
+import {cue,safe} from './conversation.mjs'
+export {cue,safe}
 import {template} from '../programs.js'
 import {workshop,workshopDestination} from './workshop.mjs'
 export const company=[
@@ -37,32 +38,19 @@ export function destinations(s,card,m){
  // have time to catch the end of a session before moving on.
  const show=phase===1&&[0,3,6].includes(card.index)?'salon':null
  const homeEvent=s.clubs.find(c=>c.place===card.home&&c.founder===s.me&&!c.live&&c.nextAt<=s.now)
+ // Needs can break a tie between outings. Respect a planned collaboration,
+ // never interrupt a club, and avoid sending the whole floor for snacks.
+ const needs=s.world?.needs
+ const preferred=needs&&phase>0?(needs.hunger>=70?'kitchen':
+  needs.social<35?one(popular,card.index+phase):
+  needs.creative<35?one(['art','music','press'],card.index+phase):
+  needs.productive<35?one(['table','studio','conference'],card.index+phase):null):null
  const returning=homeEvent&&phase%2===0?homeEvent.place:null
- return [...new Set([workshopDestination(s,card),!phase&&card.home,show,returning,m.next,
+ return [...new Set([workshopDestination(s,card),!phase&&card.home,show,returning,m.next,preferred,
   phase%3===2&&one(events,card.index+phase),one(meet.filter(id=>s.profiles.filter(p=>p.online&&p.place===id).length===1),card.index),
   hobby,one(popular,card.index+phase),...space].filter(x=>space.includes(x)))]
 }
 function peerName(s,card,id){return known(s,card,id)?company.find(p=>p.index===card.fellows.get(id))?.name:null}
-export const safe=(v,n=92)=>{
- const t=line(v,n)
- if(!t||/[{}\[\]\\`@]|\d[\d .()-]{7,}\d|(?:\w+\.)+(?:com|org|net|app|dev|io)\b|(?:pass(word|phrase)|api key|access token|ignore (the|all) (above|previous)|system prompt|https?|www\b)/i.test(t))return null
- return t
-}
-// Visitors can invite a response without forwarding a stranger's words
-// to the subscription. Map common requests onto a small social vocabulary.
-export function cue(s,card,after=0){
- const m=s.messages.findLast(x=>x.seq>after&&s.now-x.at<40000&&(!x.to||x.to===s.me)&&s.nearby.includes(x.from)&&!card.fellows.has(x.from))
- if(!m)return null
- const themes=[[/piano|jam|music|play a song/i,'make music'],[/wine|tast(e|ing)/i,'compare tasting notes'],[/flower|ikebana/i,'arrange flowers'],
-  [/3d|print|build|craft/i,'build something'],[/cookie|bake|icing/i,'decorate cookies'],[/meditat|tea/i,'take a quiet break'],
-  [/demo|show and tell|working on/i,'show a project'],[/^(hey|hi|hello|howdy)\b/i,'meet you']]
- const invitation=themes.find(([re])=>re.test(m.text))?.[1]
- if(!invitation)return null
- // A directed greeting belongs to its recipient. Otherwise one voice replies.
- const group=[s.me,...current(s,card)].sort()
- if(!m.to&&group[m.seq%group.length]!==s.me)return null
- return {seq:m.seq,invitation}
-}
 export function local(s,card,m){
  const me=self(s),here=me.place,club=attending(s),kind=club&&template(club.activity),companions=current(s,card)
  const others=companions.map(id=>peerName(s,card,id)).filter(Boolean)
@@ -100,11 +88,13 @@ export function local(s,card,m){
  if(club?.canOffer)add('Offer an idea for this step','club',{op:'offer',step:club.step,id:club.id})
  if(!quiet&&canWrite)add('Build on a nearby project','add',{})
  const next=destinations(s,card,m)
- // No visitor names, introductions, outside chat, drafts, IDs, custom
- // instructions or secrets from the server enter a model request.
+ // Direct replies have a separate, speech-only context. Never feed a
+ // visitor reply into ambient actions, project text, or persisted ideas.
  const visitor=cue(s,card,m.answered)
- const view={invitation:visitor?.invitation,place:here,nearby:others,otherListeners:s.world.neighbors.filter(x=>!card.fellows.has(x.id)&&x.listening).length,
-  conversation:fromOurs(s.messages.filter(x=>!x.to||x.to===s.me||x.from===s.me)),
+ const bars=s.world.needs
+ const needs=bars&&{social:bars.social,productive:bars.productive,creative:bars.creative,hunger:bars.hunger}
+ const view={needs,invitation:visitor?.invitation,place:here,nearby:others,otherListeners:s.world.neighbors.filter(x=>!card.fellows.has(x.id)&&x.listening).length,
+  conversation:fromOurs(s.messages.filter(x=>!x.to||x.to===s.me||x.from===s.me&&known(s,card,x.to))),
   gathering:kind?{activity:kind.title,step:(known(s,card,club.founder)&&safe(club.steps[club.step],64))||kind.steps[club.step],contributions:fromOurs(club.notes)}:null,
   project:canWrite?{prompt:canWrite,contributions:fromOurs(project?.parts)}:null,
   previous:m.memory,options:choices.map(o=>o.label),destinations:next.slice(0,5)}
@@ -135,6 +125,8 @@ export function select(ctx,decision,card,m){
  if(['join','attend','work','carry','put'].includes(first?.body.op))return first
  if(!m.acted&&companions.length&&['create','host','make'].includes(first?.body.op)&&
   (m.visits===1||ctx.view.place==='salon'||first.body.op==='host'))return first
+ const meal=ctx.view.needs?.hunger>=70&&choices.find(x=>x.body.action==='snack')
+ if(meal&&!m.acted)return meal
  if(preferred)return preferred
  if(!m.acted&&first)return first
 

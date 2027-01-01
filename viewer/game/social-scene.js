@@ -12,6 +12,8 @@ import {dayPhase} from './agent-day.js'
 import {studioSky} from './social-live.js'
 import {visitorGhost} from './visitor-ghost.js'
 import {craftedStage,anchors,benches} from './crafted.js'
+import {pickWorld} from './pick-world.js'
+import {home,furnishings} from './furnishings.js'
 
 const {sin,cos,min,max,hypot,atan2,PI}=Math
 const {smoothstep:step,damp,clamp}=T.MathUtils
@@ -187,17 +189,20 @@ function pose(g,now,time,dt,all,quiet){
  root.visible=true
  const old=g.pose,t=time+g.phase,gap=range(dest,root.position)
  g.walking=dest.walking
- const active=activityAt(g,now)?.id
+ // Sitting has no timer. A predicted stride stands the visitor up before
+ // the next room snapshot, just as it already interrupts a timed action.
+ const seated=p.human&&!g.local&&!g.walking&&p.activity?.id==='sit'
+ const session=seated?p.activity:activityAt(g,now),active=session?.id
  if(p.human){
-  // Agents alone use the rigs and take seats. Remote ghosts float between
-  // confirmed samples. Our own body and eye move on the input frame.
+  // Remote ghosts float between confirmed samples. Our own body and eye
+  // move on the input frame.
   const blend=p.roam&&!g.local&&old&&gap<4.5&&!quiet?1-Math.exp(-dt*9):1
   root.position.x+=(dest.x-root.position.x)*blend
   root.position.z+=(dest.z-root.position.z)*blend
-  g.heading=dest.yaw;g.pose=dest.pose;g.active=g.local?null:active
+  g.heading=dest.yaw;g.pose=seated?'sit':dest.pose;g.active=g.local?null:active
   root.rotation.y+=direction(dest.yaw-root.rotation.y)*(quiet||!old?1:1-Math.exp(-dt*12))
   const speed=old?min(2.5,gap*blend/dt):0
-  g.actor.animate(t,dt,quiet,speed>.1?'walk':dest.pose,speed,time-g.talk<g.length)
+  g.actor.animate(t,dt,quiet,speed>.1&&!seated?'walk':g.pose,speed,time-g.talk<g.length,g.local?null:session,now)
   return
  }
  if(!g.walking&&g.p.place==='kitchen'&&g.club?.endsAt>now&&!g.p.activity)faceCounter(dest)
@@ -275,11 +280,17 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
  let previousShot='',dissolve=-Infinity
  let origin=Date.now()-performance.now()
  const point=V()
- let standing=[]
- const world={chairs:{},props:{
-  'bench4-book':{x:15.43,rev:1},'bench4-cup':{x:15.39,rev:1}
- },placed:{},shades:{}}
+ let standing=[],carried=[]
+ // Reserve revision zero for the initial offsets. The first shared edit
+ // must still advance the model binder even when it starts at revision 1.
+ const defaults=Object.fromEntries(['bench4-book','bench4-cup'].map(id=>[id,home(furnishings.get(id))]))
+ const world={chairs:{},props:defaults,placed:{},shades:{}}
  const art=projectArt(room,world),activities=activityStage(room),crafted=craftedStage(room,{world})
+ const made=room.model.children.find(o=>o.name==='Made in the Atelier')
+ function pick(clientX,clientY){
+  if(dead||!ready||opening||observing||!members.get(self)?.p.human)return null
+  return pickWorld({canvas,camera,visible:lens.visible,members,self,standing,carried,made,propsState:world.props},clientX,clientY)
+ }
  function size(){
   const w=canvas.clientWidth,h=canvas.clientHeight
   if(!w||!h)return
@@ -321,9 +332,10 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   g.actor.dispose();g.book.removeFromParent()
   members.delete(id)
  }
- function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[]){
+ function sync(profiles=[],messages=[],friends=[],me,serverNow=Date.now(),projects=[],replay=false,clubs=[],environment,objects=[],propsState={}){
   if(dead)return
   self=me
+  world.props={...defaults,...propsState}
   room.sky(replay?'sunset':dayPhase(serverNow),false,replay?null:studioSky(environment,serverNow))
   const now=performance.now()
   if(Number.isFinite(serverNow)){
@@ -397,6 +409,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   }
   // Where the page may hang a label. Same furniture, same order as the stage.
   const bench={}
+  carried=replay?[]:objects.filter(o=>o.where.at==='hands'||o.where.at==='worn')
   standing=replay?[]:objects.flatMap(o=>{
    if(o.where.at==='spot'){const s=anchors.get(o.where.spot);return s?[{id:o.id,...s}]:[]}
    if(o.where.at!=='bench')return []
@@ -447,7 +460,11 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   // after positioning, so stepping back restores the live gesture and the
   // separate desk laptop stays visible from either side of the camera.
   const firstPerson=!!target&&viewpoint===selected
-  if(firstPerson)target.root.visible=false
+  if(firstPerson){
+   // Keep the coffee cup in view when looking through a visitor's eyes.
+   if(target.p.human)target.actor.fade(0)
+   else target.root.visible=false
+  }
   if(opening)travelling=lens.backdrop(location,overview.elapsed(time),still.matches,overview.focus(),overview.take())
   else{
    travelling=lens.compose(shot,group,target,time,dt,still.matches,world.exhibit||world.placed['side-0'],firstPerson,driving)
@@ -472,7 +489,7 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   if(opening)return
   for(const [id,g] of members){
    point.setFromMatrixPosition(g.actor.tagRig.skull.matrixWorld);point.y+=.255
-   const visible=!printing&&place!=='exhibit'&&g.root.visible&&lens.visible(point)
+   const visible=!printing&&!(firstPerson&&target===g)&&place!=='exhibit'&&g.root.visible&&lens.visible(point)
    point.project(camera)
    const x=(1+point.x)*width/2,y=(1-point.y)*height/2
    const show=visible&&point.z>0&&point.z<1&&x>0&&x<width&&y>0&&y<height
@@ -504,5 +521,6 @@ export async function openSocial(canvas,{progress=()=>{},anchor=()=>{},sign,thin
   books.dispose();art.dispose();activities.dispose();crafted.dispose()
   renderer.dispose()
  }
- return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView}
+ return {sync,focus,eyes,view,watching,lobby,lobbyShot:overview.place,shotProgress,nextShot,dispose,pan:lens.pan,turn:lens.turn,facing:lens.facing,predict,openView,pickWorld:pick,
+  ghostPosition:()=>members.get(self)?.local||members.get(self)?.root.position}
 }

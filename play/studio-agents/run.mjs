@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {company,self,local,select,destinations,recheck} from './company.mjs'
 import {canThink} from './pace.mjs'
+import {reply,welcome,inConversation,maySpeak} from './conversation.mjs'
 import {think,modelName} from './brain.mjs'
 
 const [target,port]=process.argv.slice(2),live=target==='--live'
@@ -61,6 +62,14 @@ async function api(route,bearer,body){
  if(!r.ok)throw Object.assign(Error('Room request failed'),{route,code:r.status,retry:Math.min(600,Number(r.headers.get('retry-after'))||0)})
  return r.json()
 }
+// An idle visitor can be 26s from the next poll. Any peer that notices a
+// human join their group wakes them. Pass only a signal, never the payload.
+// Do not wake visitors already polling promptly or in request backoff.
+const sleeping=new Map(),welcomed=new Map()
+function wakeNeighbors(s){
+ const circles=new Set(s.profiles.filter(q=>q.human&&q.online&&q.gid).map(q=>q.gid))
+ if(circles.size)for(const q of s.profiles)if(circles.has(q.gid))sleeping.get(q.id)?.()
+}
 async function visit(card){
  const file=card.index+'.json'
  const a=read(file,{owner:randomBytes(32).toString('hex')})
@@ -91,12 +100,14 @@ async function visit(card){
   a.token=claim.token;a.id=claim.id;save(file,a)
   mark(card,'connected')
  }
+ const chat={decide,read:()=>api('state',a.token),send:body=>act('say',body)}
  let failures=0
  async function tick(){
   if(!a.token)await pair()
   fellows.set(a.id,card.index)
   const s=await api('state',a.token),me=self(s)
   if(!me||me.human||me.id!==a.id||s.room!=='atelier')throw Error('Unexpected room')
+  wakeNeighbors(s)
   p.seen=Date.now();p.place=me.place;p.motion=me.walking?'walking':s.world.activity?.id||'idle'
   if(s.world.questionnaire){
    await act('introduce',{answers:{work:card.styleNote,bio:a.bio,hobbies:card.interests,ask:a.idea||card.interests[0]}})
@@ -113,13 +124,19 @@ async function visit(card){
   }
   const ctx=local(s,card,m),{view,companions,club,quiet,hearing,canWrite,move}=ctx
   const age=s.now-m.since
+  const listening=s.world.neighbors.some(q=>q.listening&&s.nearby.includes(q.id)&&s.profiles.some(p=>p.id===q.id&&p.human))
+  if(quiet)return 14
+  // A direct conversation takes priority over walking, work and background
+  // turns. A reply is only speech. Its text cannot become a saved idea.
+  if(ctx.visitor)return reply(s,card,m,ctx.visitor,chat)
+  const stay=listening&&m.stay?.gid===me.gid&&s.now<m.stay.until&&s.nearby.includes(m.stay.from)
+  if(stay||await welcome(s,card,m,welcomed,chat))return 2
   const working=s.objects.some(o=>o.hands?.includes(s.me))
   const busy=working||s.world.activity||club
   const active=Date.now()-started<300000||s.profiles.some(q=>q.human&&q.online)
   // Leave a brief opening for a companion to arrive before taking a solo seat.
   if(!busy&&!hearing&&age<12000&&!move)return 6
   if(!busy&&m.visits===1&&age<9000&&card.index%2&&!ctx.choices.some(x=>['work','join'].includes(x.body.op)))return 4
-  if(quiet)return 14
   for(const id of companions){
    if(m.met.get(id)?.group!==me.gid)m.met.set(id,{group:me.gid,count:1+(m.met.get(id)?.count||0)})
   }
@@ -127,16 +144,14 @@ async function visit(card){
     (s.incoming.includes(id)||m.met.get(id).count>=2&&age>=20000))
   if(friend)await act('friend',{id:friend})
   const urgent=ctx.choices.some(x=>['join','attend','work','put','carry'].includes(x.body.op))
-  if(!busy&&!urgent&&!move&&!ctx.visitor&&(age>125000||m.acted&&age>63000||!hearing&&age>56000)){
+  if(!busy&&!urgent&&!move&&(age>125000||m.acted&&age>63000||!hearing&&age>56000)){
    const dest=ctx.next[0]
    if(dest){await act('walk',{place:dest});return 5}
   }
   let d=null
-  const greet=ctx.visitor&&s.now-(m.lastSaid||0)>38000
   const responding=club?.canOffer&&m.event!==club.id
-  if(!urgent&&!move&&(budget.length<75||hearing||greet)&&(s.now>=m.nextThought||responding&&active||greet)&&(hearing||!m.acted)&&(!club||club.canOffer||canWrite||greet)){
+  if(!urgent&&!move&&(budget.length<75||hearing)&&(s.now>=m.nextThought||responding&&active)&&(hearing||!m.acted)&&(!club||club.canOffer||canWrite)){
    d=await decide(card,view)
-   if(ctx.visitor)m.answered=ctx.visitor.seq
    if(club)m.event=club.id
    const concentrated=Date.now()-started<300000&&budget.length<75
    // A missed turn should recheck the shared allowance on a later poll.
@@ -155,11 +170,11 @@ async function visit(card){
    const fresh=await api('state',a.token),person=self(fresh)
    if(!person||person.trip||person.place!==me.place||person.gid!==me.gid)return 3
    const after=local(fresh,card,m)
+   if(after.visitor)return 0
    if(after.quiet||club&&after.club?.id!==club.id)return 4
    choice=recheck(choice,after)
-   if(!after.hearing)d.say=null
+   if(!after.hearing||inConversation(s)||inConversation(fresh)||!maySpeak(fresh,m))d.say=null
    if(!after.canWrite&&choice?.body.op!=='offer')d.idea=null
-   if(ctx.visitor&&!after.visitor)d.say=null
   }
   if(d?.say&&hearing&&me.gid&&s.now-(m.lastSaid||0)>38000){
    await act('say',{text:d.say,nonce:randomUUID()});m.lastSaid=s.now
@@ -184,7 +199,7 @@ async function visit(card){
   if(d?.idea&&canWrite&&choice?.route!=='walk'&&choice?.route!=='club'&&!club){
    await act('add',{text:d.idea,nonce:randomUUID()})
   }
-  return !active&&!club&&!working&&!move?26:busy?12:7
+  return listening?2:!active&&!club&&!working&&!move?26:busy?12:7
  }
  for(;;){
   let delay=12
@@ -196,7 +211,13 @@ async function visit(card){
    if(!live)console.error(e.message?.slice(0,75),e.stack?.split('\n').slice(1,3))
    delay=Math.max(e.retry||0,Math.min(180,5*2**Math.min(failures++,6)))
   }
-  await sleep((delay+Math.random()*2)*1000)
+  const wait=(delay+Math.random()*(delay<=2 ? .6 : 2))*1000
+  if(failures||!a.id||delay!==26)await sleep(wait)
+  else await new Promise(resolve=>{
+   const wake=()=>{clearTimeout(timer);sleeping.delete(a.id);resolve()}
+   const timer=setTimeout(wake,wait)
+   sleeping.set(a.id,wake)
+  })
  }
 }
 await Promise.all(company.map(async card=>{

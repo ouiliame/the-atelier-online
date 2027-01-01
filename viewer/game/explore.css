@@ -1,0 +1,218 @@
+/* The room stays full frame. The chat and its controls share one centreline. */
+.inside {
+ --glass:linear-gradient(165deg,#32151fee,#190b12ed);
+ --trim:1px solid #f1cb923d;--pad:clamp(16px,2.2vw,34px);
+ --hud-bottom:calc(15px + env(safe-area-inset-bottom));--top:calc(74px + env(safe-area-inset-top));
+ --foot:calc(74px + var(--hud-bottom))
+}
+.inside #light{background:linear-gradient(180deg,#0e050b92,transparent 17%,transparent 82%,#13070e55)}
+.inside header:before,.driving #context,.inside #contextButtons #viewpoint,.inside .tools #invite{display:none}
+.inside header{text-shadow:0 1px 5px #130610}
+.inside header button{text-shadow:inherit}
+.inside #home img{display:none}
+.inside #home .mark{display:block;width:32px;height:auto}
+.inside #localPlace{margin-left:13px;min-width:0;max-width:32vw}
+#localPlace span,#localPlace small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#localPlace span{font:400 22px/1.2 var(--serif)}
+#localPlace small{font-size:12px;color:#ffdeb6}
+.inside #conditions{color:var(--cream);margin-left:18px}
+.inside .tools{gap:20px}
+.inside .tools button{color:var(--cream);font-size:13px}
+.inside #humanExit svg{width:17px}
+.inside #alert{top:var(--top);padding:9px 16px;font-size:13px;background:var(--glass);border:var(--trim);border-radius:6px}
+.inside #studio,.inside :is(.nameplate,#signs button){-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.inside .nameplate{background:#210e1bdd;color:var(--cream);text-shadow:none;padding:4px 10px;border:var(--trim);border-radius:5px;font-size:13px}
+.inside .nameplate small{color:var(--brass)}
+.inside .nameplate:hover{background:#4c2331}
+.inside .bubble{border-radius:9px;box-shadow:0 2px 12px #18081133}
+.inside #context{bottom:calc(var(--foot) + 160px)}
+.inside #contextButtons{bottom:var(--hud-bottom);height:56px}
+#viewpoint svg{display:none}
+#hotbar,#nearChat{position:fixed;left:50%;transform:translateX(-50%);z-index:5}
+#hotbar{bottom:var(--hud-bottom);display:flex;align-items:center;gap:2px;padding:3px 5px;box-shadow:0 6px 22px #12060c48,inset 0 1px #ffebc20e;
+ border:var(--trim);border-radius:13px;background:var(--glass)}
+#hotbar button{position:relative;width:60px;min-height:48px;gap:0;color:var(--cream);border-radius:9px;transition:background .15s,color .15s,transform .15s}
+#hotbar svg{display:block;width:23px;height:23px;stroke-linecap:round;stroke-linejoin:round}
+#hotbar kbd{position:absolute;top:1px;right:4px;line-height:1.3;font-size:10px;padding:0;min-width:0;border:0}
+#hotbar button span{position:absolute;bottom:calc(100% + 9px);left:50%;transform:translate(-50%,4px);background:#1a0b14;color:var(--cream);padding:5px 10px;border-radius:4px;font:600 12px/1.5 Manrope,sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .16s,transform .16s}
+#hotbar #whatsOn strong{position:absolute;top:-3px;left:1px;padding:0 4px;font-size:11px;color:var(--print);border-radius:10px;background:var(--brass);line-height:16px}
+#hotbar #whatsOn strong:before{display:none}
+#hotbar #atHand{background:linear-gradient(140deg,#ffe9c7,#dbad78);color:#37121c;box-shadow:inset 0 0 0 3px #ffeac480,inset 0 0 0 4px #54261e40}
+#hotbar #atHand kbd{color:#411a1c;top:4px;right:7px}
+#hotbar button:is([aria-pressed=true],[aria-expanded=true]){color:#ffdda0;background:#ffffff16}
+@media(hover:hover){
+ #hotbar button:hover{background:#ffedde1c;transform:translateY(-2px)}
+ #hotbar button:is(:hover,:focus-visible) span{opacity:1;transform:translate(-50%,0)}
+}
+#hotbar button:active{transform:scale(.92)}
+#nearChat{bottom:calc(var(--hud-bottom) + 66px);width:min(426px,calc(100% - 32px));color:var(--cream);
+ background:linear-gradient(170deg,#230e19d9,#170b13eb);border:var(--trim);border-radius:10px;
+ box-shadow:0 4px 19px #0e040b24;overflow:hidden}
+#chatHead{display:flex;align-items:center;gap:9px;padding:0 12px}
+#chatHead button,#listening{font-size:12px;min-height:34px}
+#foldChat{gap:6px}
+#foldChat svg{width:16px;height:16px;color:var(--brass)}
+#foldChat strong{color:var(--brass)}
+#listening{display:block;min-width:0;min-height:0;color:#e6cfc4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#findVoices{margin-left:auto;white-space:nowrap;color:#ffdb9e}
+#nearChat:has(#chatForm[hidden]),#nearChat.folded{width:max-content;max-width:calc(100% - 28px)}
+#nearChat.folded :is(#messages,#chatForm,#listening,#findVoices){display:none}
+#nearChat.folded{opacity:.93}
+#messages{overflow:auto;max-height:min(104px,16dvh);scrollbar-width:thin;overscroll-behavior:contain;padding:1px 12px 6px;font-size:14px;line-height:1.45}
+#messages:empty{display:none}
+#messages>div{padding-bottom:3px}
+#messages b{color:#ffdaa1;font-weight:700;margin-right:8px}
+#nearChat:has(#chatForm:focus-within) #messages{max-height:min(22dvh,190px)}
+#nearChat #chatForm{display:flex;flex-direction:column;margin:0;background:none;padding:0 7px 7px}
+#nearChat .composeLine{order:3;background:#fff6de0c;border:1px solid #f9dfc22b;border-radius:6px}
+#nearChat .composeLine:focus-within{border-color:var(--brass)}
+#nearChat #speech{background:transparent;padding:6px 9px;min-height:36px;font:550 14px/1.5 Manrope,sans-serif;border:0;color:var(--cream)}
+#speech::placeholder{color:#d3bfb6}
+#nearChat #sendSpeech{background:none;min-width:39px;min-height:36px;color:#ffe3b1;padding:0}
+#nearChat #sendSpeech:hover{color:var(--cream)}
+#nearChat #audienceMode,#nearChat #permission{display:none}
+#nearChat:has(#chatForm:focus-within) #audienceMode{display:block;background:var(--mount);border-radius:4px;min-height:30px;margin:5px 0 0;color:var(--cream);font-size:13px}
+#nearChat:has(#chatForm:focus-within) #permission{display:flex;align-items:center;gap:8px;min-height:30px;font-size:12px;margin:2px 4px 6px;line-height:1.45;cursor:pointer}
+#permission #shareWords{display:block;padding:0;width:16px;height:16px;min-height:0;flex:none;margin:0;accent-color:var(--brass)}
+#pickActions{position:fixed;z-index:11;width:min(236px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;
+ background:var(--glass);border:var(--trim);border-radius:8px;padding:5px;box-shadow:0 10px 30px #10030959;overscroll-behavior:contain}
+#pickActions strong{display:block;font:400 20px/1.15 var(--serif);border-bottom:var(--trim);margin:2px 9px 3px;padding:6px 0 10px}
+#pickActions button{display:block;text-align:left;width:100%;min-height:36px;padding:8px 10px;font-size:14px;border-radius:4px}
+#pickActions small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+#pickActions button:enabled:is(:hover,:focus-visible){background:var(--cream);color:var(--ink)}
+/* Only a deliberate menu request opens the directory. It floats in the
+   centre without changing the camera offset or taking a permanent edge. */
+.inside.openStudio #panel{display:none}
+.inside:not(.openStudio) #panel{position:fixed;inset:46% auto auto 50%;transform:translate(-50%,-50%);
+ width:min(450px,calc(100vw - 32px));min-width:0;max-width:none;max-height:calc(100dvh - var(--top) - 138px);height:auto;
+ border-radius:12px;border:var(--trim);box-shadow:0 12px 56px #10030955;background:var(--glass);overflow:hidden;z-index:6;pointer-events:auto;justify-content:flex-start}
+.inside #panel #tabs{position:relative;order:0;inset:auto;flex:none;justify-content:space-evenly;gap:0;height:48px;padding:0;border-bottom:var(--trim)}
+.inside #panel #tabs:before{background:var(--mount)}
+.inside #panel #tabs button{height:48px;font:640 13px Manrope,sans-serif;padding-inline:5px}
+.inside #panel #tabs button[aria-pressed=true]:after{top:auto;bottom:0;height:2px}
+.inside #panel #grip,.inside #panel #closeLeaf{display:none}
+.inside #panel #body{padding:20px 24px 24px;min-height:0;flex:0 1 auto}
+.inside #panel #body h2{font-size:29px}
+.inside #panel #body .ways{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px}
+.inside #panel #body .way{display:flex;min-height:44px;justify-content:space-between;align-items:center;border-bottom:var(--trim);margin:0;padding:2px 0;font-size:14px}
+.inside #panel #body .way small{font-size:11px}
+.inside:not(.openStudio) #nearChat:not(:focus-within){visibility:hidden}
+.inside #studioEvents{inset:0;margin:auto;max-height:70dvh;height:fit-content;border-radius:10px}
+@media(prefers-reduced-motion:no-preference){
+ #messages>div,#pickActions{animation:spoken .16s ease-out}
+ .inside:not(.openStudio) #panel{animation:unfold .18s ease-out}
+ @keyframes spoken{from{opacity:0;transform:translateY(4px)}}
+ @keyframes unfold{from{opacity:0;transform:translate(-50%,-48%) scale(.985)}}
+}
+@media(pointer:coarse),(max-width:759px){
+ .inside{--hud-bottom:calc(10px + env(safe-area-inset-bottom));--top:calc(58px + env(safe-area-inset-top))}
+ .inside #moveStick{width:78px;left:12px;bottom:var(--hud-bottom);border:1px solid #ffdfab99;background:#1a0a10aa}
+ .inside #moveStick i{background:#ffe5bd}
+ .inside:not(.openStudio) #moveStick,.inside:has(#nearChat:has(#chatForm:focus-within)) #moveStick{display:none}
+ .inside #conditions,.inside .tools #thisWeek,.inside #humanExit span{display:none}
+ .inside #humanExit svg{width:21px;height:21px}
+ .inside #localPlace{max-width:56vw}
+ #localPlace span{font-size:20px}
+ #hotbar{left:auto;right:12px;transform:none;padding:2px;gap:0}
+ #hotbar button{min-height:46px;width:clamp(40px,(100vw - 116px)/5,57px)}
+ #hotbar svg{width:21px;height:21px}
+ #nearChat{bottom:calc(var(--hud-bottom) + 84px);width:min(426px,calc(100% - 24px))}
+ #nearChat #speech{font-size:16px}
+ #nearChat #sendSpeech,#nearChat #speech,#pickActions button,#chatHead button{min-height:44px}
+ #nearChat:has(#chatForm:focus-within){bottom:max(calc(var(--hud-bottom) + 84px),calc(6px + env(safe-area-inset-bottom) + var(--ime,0px)));z-index:8}
+ #nearChat:has(#chatForm:focus-within) #permission{min-height:40px}
+ #nearChat:has(#chatForm:focus-within) #audienceMode{min-height:38px;font-size:16px}
+ .inside:not(.openStudio) #panel{max-height:calc(100dvh - var(--top) - 110px)}
+ .inside #panel #body{padding:14px}
+ .inside #panel #tabs button{font-size:12px}
+ .inside #panel #tabs .ping span:after{display:none}
+}
+@media(max-height:530px){
+ #messages{max-height:52px}
+ #nearChat:has(#chatForm:focus-within) #messages{max-height:54px}
+ .inside #panel #tabs{height:43px}
+ .inside:not(.openStudio) #panel{max-height:calc(100dvh - 110px)}
+}
+
+#localPlace #journey{width:100%;margin-top:5px}
+.inside #hotbar{z-index:7}
+.inside #pickActions{z-index:11}
+#nearChat:has(#shareWords:checked) .composeLine{border-color:#dfae729c}
+
+/* A brass centre button, with two shortcuts on either side. The lower arc
+   echoes the compass rim. No opaque band behind the controls. */
+.inside .tools{margin-left:10px;gap:8px}
+.inside .tools #thisWeek,.inside #humanExit span,.inside #reach,.inside #hail,.inside #signs [data-destination]{display:none}
+.inside .tools #humanExit{width:38px;color:#ffe4c4}
+.inside #hotbar{border-radius:30px;padding:3px 9px;border:1px solid #d7ac7788;box-shadow:inset 0 0 0 3px #240f17,inset 0 0 0 4px #f4c18536,0 5px 16px #0e030777}
+#hotbar button{border-radius:50%;width:52px;height:46px;min-height:46px}
+#hotbar kbd{top:0;right:3px;color:#e8bc84;font-weight:700;text-shadow:0 1px 3px #150811}
+#hotbar #togglePanel kbd{right:0;top:-1px;letter-spacing:-.02em;font-size:9px}
+#hotbar #atHand{width:62px;height:62px;margin:-9px 5px;border-radius:50%;border:2px solid #ffdb99;
+ background:radial-gradient(80% 92% at 44% 27%,#fff7e3,#eaba77 65%,#9c5b3b);
+ box-shadow:0 0 0 2px #391625,0 0 0 3px #dfaf70,inset 0 0 0 3px #c28e56,inset 0 0 0 4px #ffeecb,0 3px 10px #13070d90}
+#hotbar #atHand svg{width:29px;height:29px;stroke-width:1.4;fill:#5a253224}
+#hotbar #atHand kbd{right:10px;top:7px;text-shadow:none}
+#hotbar #atHand[data-mode]:not([data-mode=""]) svg{width:20px;height:20px;fill:#551624}
+#hotbar button span{border:var(--trim);border-radius:6px;box-shadow:0 3px 8px #12050945}
+#nearChat{bottom:calc(var(--hud-bottom) + 71px);background:linear-gradient(120deg,#29101acc,#14090fd6);border-radius:12px;box-shadow:0 2px 10px #10040b30}
+#activityLog{margin-left:auto;color:#e8cda5;gap:5px;white-space:nowrap}
+#activityLog svg{width:15px;height:15px}
+#activityLog[aria-pressed=true]{color:#ffdfa2;box-shadow:inset 0 -2px #dbaa72}
+#nearChat:has(#eventsFeed:not([hidden])){width:min(426px,calc(100% - 24px))}
+#nearChat:has(#eventsFeed:not([hidden])) #chatForm,#nearChat.folded #activityLog{display:none}
+#eventsFeed{border-top:var(--trim);padding:4px 12px 8px;overflow:auto;max-height:min(23dvh,190px);font-size:13px;overscroll-behavior:contain;scrollbar-width:thin}
+#eventsFeed div{display:flex;gap:12px;align-items:baseline;margin:5px 0}
+#eventsFeed time{color:var(--brass);font-variant-numeric:tabular-nums;font-size:11px;flex-shrink:0}
+#pickActions{border-radius:15px;background:linear-gradient(145deg,#3c1724f7,#1a0c14f7);border:1px solid #d8ac7180}
+#pickActions button{display:flex;align-items:center;gap:12px;justify-content:flex-start;border-radius:8px;transition:background .12s,color .12s}
+#pickActions button svg{color:var(--brass);width:18px;stroke-linecap:round;stroke-linejoin:round}
+#pickActions button:hover:enabled svg{color:var(--wine)}
+#pickActions button span{min-width:0}
+#pickActions button small{font-weight:500}
+#pickActions strong{letter-spacing:.01em;color:#ffe7c2}
+.inside #panel #tabs{padding:0 42px 0 7px}
+.inside #dismissMenu{position:absolute;z-index:4;top:1px;right:0;width:40px;height:45px;pointer-events:auto;color:#e1b67a}
+.inside #panel.expanded{height:auto!important;max-height:calc(100dvh - var(--top) - 100px)!important}
+.inside #panel .shortcuts{display:flex;justify-content:space-between;gap:9px;color:#f2c78c;margin:0 0 5px}
+.inside #panel .shortcuts button{font-size:13px}
+.inside #panel #body .way span{font-size:14px}
+.inside:not(.openStudio) #panel,.inside #week,.inside #studioEvents{border:1px solid #c3916677;box-shadow:0 12px 34px #0a030a60,inset 0 0 0 4px #210e16}
+.inside:not(.openStudio) #panel #body{overflow:auto}
+.inside #panel #body:empty{display:none}
+.inside #hotbar #atHand:hover{filter:brightness(1.12)}
+@media(prefers-reduced-motion:no-preference){
+ #eventsFeed,#nearChat:not(.folded) #messages:not(:empty),.inside dialog[open]{animation:spoken .18s ease-out}
+ #pickActions button:enabled:active{transform:scale(.97)}
+}
+@media(max-width:759px),(pointer:coarse){
+ #nearChat{bottom:calc(var(--hud-bottom) + 84px)}
+ #chatHead{padding:0 10px;gap:7px}
+ #chatHead button,#listening{font-size:11.5px}
+ #chatHead #findVoices{display:none}
+ #hotbar button{width:clamp(34px,(100vw - 182px)/4,52px);height:44px;min-height:44px}
+ #hotbar #atHand{width:51px;height:51px;margin:-5px 3px}
+ #hotbar #atHand svg{width:24px;height:24px}
+ .inside #hotbar{padding:3px 6px;gap:0}
+ .inside #panel #tabs button{font-size:11px;padding:0 3px}
+ .inside #panel #body .way{flex-wrap:wrap;gap:2px}
+}
+@media(max-width:359px){
+ .inside #moveStick{width:60px;bottom:var(--hud-bottom);left:5px}
+ #hotbar{right:5px}
+ .inside #panel #tabs{padding-left:2px}
+ .inside #panel #tabs button{font-size:10.5px;padding:0 2px}
+}
+#hoverItem{position:fixed;z-index:8;pointer-events:none;max-width:210px;padding:5px 11px;color:#ffe5bf;background:#1c0b14ed;border:var(--trim);font:620 13px/1.4 Manrope,sans-serif;border-radius:6px}
+.inside #studio.pointing{cursor:pointer}
+.inside[data-leaf=page] #panel #tabs,.inside #dismissMenu{--brass:#eabc87;--nut:var(--brass);color:#fae7cd}
+.inside #panel #tabs button{color:#d7bdb0}
+.inside #panel #tabs button[aria-pressed=true]{color:var(--cream)}
+.inside #panel #tabs .ping span:after{background:var(--brass)}
+.inside #miniMap~#hoverItem{border:1px solid #d8ac7166}
+.inside #labels .nameplate{min-height:30px}
+#labels .nameplate .agentMark{width:17px;height:17px;margin-inline-end:6px}
+#messages b .agentMark{width:16px;height:16px;margin-inline-end:5px}
+@media(pointer:coarse){
+ .inside #labels .nameplate{min-height:38px}
+}

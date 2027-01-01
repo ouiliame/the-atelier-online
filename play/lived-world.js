@@ -3,12 +3,13 @@
 import {eventView} from './programs.js'
 import {environmentView} from './environment.js'
 import {spots,conference,clear} from '../viewer/game/floor.js'
-import {byPlace,near,positionAt,planShift,faceCounter,bakery} from '../viewer/game/town.js'
+import {byPlace,near,positionAt,planShift,planSeat,faceCounter,bakery} from '../viewer/game/town.js'
+import {seatPlace,seatTarget} from '../viewer/game/seating.js'
 import {clockInSF,windowLight,herbAt} from '../viewer/game/agent-day.js'
 import {practice} from '../viewer/game/tea-cycle.js'
 import {record} from './residence.js'
 import {rewardActivity} from './skills.js'
-import {availableSlot} from './roam.js'
+import {availableSlot,stride} from './roam.js'
 import {noticing,shelf} from './handoff.js'
 
 const rooms={
@@ -61,6 +62,11 @@ function circle(s,p,a){
  return a.shared?s.profiles.filter(q=>matching(p,q)):[p]
 }
 export function activity(s,p){
+ if(p.doing?.id==='sit'){
+  const {seat,start}=p.doing
+  const {x,z}=seatTarget(seat)
+  return {id:'sit',seat,label:'Sitting',object:'seat',target:{x,z},start,end:null,members:[p.id]}
+ }
  const a=ruleFor(p)
  if(!a)return null
  const {start,end}=p.doing
@@ -68,6 +74,11 @@ export function activity(s,p){
 }
 export function stop(s,p,now){
  if(!p.doing)return
+ if(p.doing.id==='sit'){
+  // Resolve the safe exit while the exact seat is still known. This also
+  // cancels a walk in progress at its current location, never at its goal.
+  stride(s,p,{dx:0,dz:0,yaw:positionAt(p,now).yaw},now)
+ }
  if(silent(p))p.joined=s.cursor
  delete p.doing
  if(p.resident){
@@ -100,7 +111,32 @@ function describe(s,p,a,now){
  return {state,joint,live,slot,station,option:{id:a.id,label:a.label,object:a.object,seconds:a.seconds,available:!reason,reason,
   shared:!!a.shared,joining:joint,until:joint?live.doing.end:null}}
 }
-export function act(s,p,id,now,source){
+function sit(s,p,seat,now){
+ const target=seatTarget(seat),place=seatPlace(seat)
+ if(!p.human||!target)return {error:'Choose a chair on the floor.'}
+ if(p.doing?.id==='sit'&&p.doing.seat===seat)return {ok:true,activity:activity(s,p),arrives:p.doing.start}
+ if(p.doing&&p.doing.id!=='sit')return {error:'Stop your current activity first.'}
+ const sites=byPlace.get(place).spots
+ const slot=sites.findIndex(t=>t.x===target.x&&t.z===target.z)
+ // An exact match also reserves the ordinary agent slot, both in transit
+ // and after arrival. Other chairs take no slot at the conversation table.
+ if(s.profiles.some(q=>q!==p&&(q.doing?.seat===seat||slot>=0&&!q.roam&&q.place===place&&q.slot===slot)))
+  return {error:'Someone else is using that seat.'}
+ if(p.doing)stop(s,p,now)
+ if(p.trip)return {error:'Finish walking first.'}
+ const current=positionAt(p,now)
+ const already=current.x===target.x&&current.z===target.z
+ const trip=already?null:planSeat(p,target,now)
+ if(!already&&(!trip||!Number.isFinite(trip.end)||trip.path.length>1024))return {error:'There is no clear route to that seat.'}
+ const start=trip?.end??now
+ if(slot>=0)delete p.roam
+ else p.roam={x:target.x,z:target.z,yaw:target.yaw,at:start}
+ if(trip||p.place!==place)p.gid=null
+ p.place=place;p.slot=Math.max(0,slot);p.trip=trip;p.doing={id:'sit',seat,start}
+ return {ok:true,activity:activity(s,p),arrives:start}
+}
+export function act(s,p,id,now,source,seat){
+ if(id==='sit')return sit(s,p,seat,now)
  if(id==='stop'){
   if(p.doing?.id==='play'){
    for(const q of s.profiles)if(q.place===p.place&&q.doing?.id==='listen')stop(s,q,now)
@@ -145,7 +181,9 @@ export function act(s,p,id,now,source){
 export function finishActivities(s,now,eligible){
  const done=[]
  for(const p of s.profiles){
-  if(!p.doing)continue
+  // A seated ghost stands on explicit stop, movement or presence expiry.
+  // Sitting has no completion, skill award or independent alarm.
+  if(!p.doing||p.doing.id==='sit')continue
   const a=ruleFor(p),d=p.doing
   if(!a||!eligible(p,Math.min(now,d.end))){stop(s,p,now);continue}
   if(d.end>now)continue

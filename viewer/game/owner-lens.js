@@ -1,3 +1,4 @@
+import {markAgent} from './agent-marks.js'
 import {during} from './world-ui.js'
 import {practice} from './tea-cycle.js'
 import {mountHUD} from './owner-hud.js'
@@ -46,6 +47,12 @@ export function lensContent(state,me,now,label){
  return {action,nearby,speaker:speaker?.name||'',caption:speaker?last.text:sound,progress}
 }
 export function ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson,leave,switchView}){
+ function named(id,value,p){
+  const node=$(id),key=value+'|'+(p?.controller||'')
+  if(node.markKey===key)return
+  node.markKey=key;node.textContent=value
+  if(value)markAgent(node,p,true)
+ }
  const put=(id,value)=>{const target=$(id);if(target.textContent!==value)target.textContent=value}
  $('exitLens').onclick=leave
  $('lensMode').onclick=switchView
@@ -55,11 +62,11 @@ export function ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson,lea
   const me=mine(),content=lensContent(state(),me,clock(),label)
   if(!content){
    $('lensCaption').hidden=$('lensCompany').hidden=$('lensProgress').hidden=true
-   put('lensSpeaker','');put('lensWords','')
+   named('lensSpeaker','');put('lensWords','')
    return
   }
   const {action,nearby,speaker,caption,progress}=content
-  put('lensName',me.name)
+  named('lensName',me.name,me)
   $('lensName').title=me.name
   put('lensAction',action)
   put('lensCompany',nearby)
@@ -75,7 +82,7 @@ export function ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson,lea
   if(progress!==null)$('lensProgress').firstChild.style.transform='scaleX('+progress+')'
   $('lensCaption').hidden=!caption||!online
   $('lensCaption').classList.toggle('speech',!!speaker)
-  put('lensSpeaker',speaker)
+  named('lensSpeaker',speaker,speaker&&state().profiles.find(q=>q.id===state().messages.at(-1).from))
   put('lensWords',caption)
  }
  function render(on,connected){
@@ -87,7 +94,7 @@ export function ownerLens({$,avatarStyles,label,state,mine,clock,firstPerson,lea
   if(!on){
    if(hud){
     hud.clear()
-    put('lensSpeaker','');put('lensWords','');put('lensCompany','')
+    named('lensSpeaker','');put('lensWords','');put('lensCompany','')
     $('lensCompany').removeAttribute('title')
    }
    return

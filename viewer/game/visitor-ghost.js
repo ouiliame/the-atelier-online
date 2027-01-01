@@ -2,6 +2,8 @@
 // freely moving hem. The face lives on that surface, so it turns away from
 // the lens when its owner turns and never shows through the back.
 import * as T from 'three'
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
+import {seats} from './floor.js'
 
 const tones=[0xffdeae,0xa8cfff,0xffecc4,0xaff7d6,0xfbc5e4,0xffd7bc,0x83f3de,0xcbbdff]
 const {sin,cos,PI}=Math
@@ -34,7 +36,7 @@ function veil(){
 }
 
 const vertexShader=/* glsl */`
- uniform float clock,drift,hang;
+ uniform float clock,drift,hang,perch;
  varying vec3 vNormal,vEye;
  varying vec4 vSilk;
  void main(){
@@ -51,6 +53,10 @@ const vertexShader=/* glsl */`
   p.y+=lift*(.048*cos(roll)-.021*sin(3.*a+t*2.1)+.013*sin(ripple));
   p.x+=lift*.039*sin(t*1.43+d*3.1);
   p.z-=lift*(.037+drift*.275);
+  // Gather the back above the seat and spill the hem over its front.
+  float drape=perch*lift;
+  p.z+=drape*(.084-.026*ray.y);
+  p.y-=drape*(.025+.054*ray.y);
   vec3 n=normal;
   n.xz-=vec2(ray.y,-ray.x)*lift*derivative/.292;
   n.y+=lift*.115*sin(roll);
@@ -113,18 +119,39 @@ const fragmentShader=/* glsl */`
  }
 `
 
+// One draw, created only on the first drink. The rolled cream lip,
+// celadon glaze and dark centre share the profile of the vessel.
+function mug(){
+ const jade=0x37766d,cream=0xffeac6
+ const rows=[[0,-.055,jade],[.037,-.055,jade],[.045,-.043,jade],[.051,.043,jade],
+  [.051,.049,cream],[.048,.051,cream],[.045,.049,cream],[.044,.039,jade],
+  [.044,.034,0xbc804d],[.041,.034,0xb57a47],[.037,.034,0x65331d],[0,.034,0x402014]]
+ const body=new T.LatheGeometry(rows.map(([x,y])=>new T.Vector2(x,y)),28)
+ const handle=new T.TorusGeometry(.031,.0065,7,18,PI).rotateZ(-PI/2).translate(.045,0,0)
+ const color=new T.Color()
+ for(const part of [body,handle]){
+  const count=part.attributes.position.count,colors=new Float32Array(count*3)
+  for(let i=0;i<count;i++)color.set(part===body?rows[i%rows.length][2]:jade).toArray(colors,i*3)
+  part.setAttribute('color',new T.BufferAttribute(colors,3))
+ }
+ const coffee=new T.Mesh(mergeGeometries([body,handle]),new T.MeshStandardMaterial({vertexColors:true,roughness:.29}))
+ body.dispose();handle.dispose()
+ coffee.name='Coffee cup'
+ return coffee
+}
+
 export function visitorGhost(style=0){
  const root=new T.Group(),skull=new T.Object3D()
  const index=(Number(style)>>>0)%tones.length
- const uniforms={opacity:{value:1},clock:{value:0},drift:{value:0},hang:{value:1},blink:{value:0},speech:{value:0},tint:{value:new T.Color(tones[index])}}
+ const uniforms={opacity:{value:1},clock:{value:0},drift:{value:0},hang:{value:1},perch:{value:0},blink:{value:0},speech:{value:0},tint:{value:new T.Color(tones[index])}}
  // The live compositor compares the nearest visitor fragment against
  // the cached architecture. Transparent visitors must still write depth.
  const material=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,transparent:true,depthWrite:true})
  const fabric=new T.Mesh(veil(),material)
  root.name='Visitor';fabric.name='Floating veil';skull.name='Visitor eyes'
  root.add(fabric,skull)
- let fresh=true
- function animate(time,dt,quiet,pose,speed=0,talking=false){
+ let fresh=true,cup=null
+ function animate(time,dt,quiet,pose,speed=0,talking=false,activity=null,now=0){
   const still=pose==='meditate',seated=pose==='sit'||pose==='work'
   const t=quiet?0:time+index*2.73
   const blend=fresh||quiet?1:1-Math.exp(-dt*8)
@@ -134,13 +161,28 @@ export function visitorGhost(style=0){
   uniforms.clock.value=t
   uniforms.drift.value+=(glide-uniforms.drift.value)*blend
   uniforms.speech.value+=(speech-uniforms.speech.value)*blend
-  uniforms.hang.value+=((still?.63:seated?.56:1)-uniforms.hang.value)*blend
+  // The first-person camera also reads root height. Store the seat lift
+  // here so sitting on a tall stool raises both the veil and the lens.
+  const seat=seated&&activity?.id==='sit'?seats[activity.seat]:null
+  root.position.y+=((seat?.lift||0)-root.position.y)*blend
+  uniforms.perch.value+=(Number(seated)-uniforms.perch.value)*blend
+  uniforms.hang.value+=((still?.63:seated?.72:1)-uniforms.hang.value)*blend
   uniforms.blink.value=still?1:quiet?0:T.MathUtils.smoothstep(cos(t*1.57+1.74),.985,.999)
   const lift=quiet?0:(still?.014:.034)*sin(t*1.93)+speech*.015
   const level=still?.8:seated?1.2:1.55
   fabric.position.y+=(level+lift-fabric.position.y)*blend
   skull.position.copy(fabric.position)
   fabric.rotation.set(-uniforms.drift.value*.12+(seated?.08:0),quiet?0:.05*sin(t*.83),quiet?0:.045*sin(t*1.33))
+  const coffee=activity?.id==='coffee'&&activity.start<=now&&now<activity.end
+  if(coffee){
+   if(!cup){cup=mug();root.add(cup)}
+   const age=(now-activity.start)/1000%5.4,step=T.MathUtils.smoothstep
+   const raise=quiet?0:step(age,.65,1.65)*(1-step(age,2.48,3.38))
+   const sip=step(raise,.81,1)
+   cup.visible=true
+   cup.position.set(.182*(1-raise),fabric.position.y-.254+.12*raise,.377-.083*raise)
+   cup.rotation.set(-.37*sip,.25-.25*raise,0)
+  }else if(cup)cup.visible=false
   fresh=false
  }
  function fade(value){
@@ -149,6 +191,7 @@ export function visitorGhost(style=0){
  }
  function dispose(){
   root.removeFromParent()
+  cup?.geometry.dispose();cup?.material.dispose()
   fabric.geometry.dispose()
   material.dispose()
  }

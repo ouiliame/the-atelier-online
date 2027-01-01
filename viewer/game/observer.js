@@ -1,3 +1,4 @@
+import {markAgent} from './agent-marks.js'
 // This entry point deliberately doesn't know how to pair, act or read a
 // member's account. Following changes the local lens, never the occupant.
 import {openSocial} from './social-scene.js'
@@ -145,7 +146,9 @@ export function startObserver(){
    const name=p.name+' · '+role(p)
    if(n.firstChild.title!==name){
     n.firstChild.title=name;n.half=0
-    n.firstChild.replaceChildren(elem('i',null,'on'),elem('span',p.name),elem('small',role(p)))
+    n.firstChild.setAttribute('aria-label',name)
+    n.firstChild.replaceChildren(elem('i',null,'on'),markAgent(elem('span',p.name),p))
+    if(!n.firstChild.querySelector('.agentMark'))n.firstChild.append(elem('small',role(p)))
    }
   }
  }
@@ -232,7 +235,7 @@ export function startObserver(){
  function sync(){
   if(!state||!scene)return
   labels()
-  scene.sync(cast(),[],[],null,clock(),state.projects,false,state.clubs,state.environment,state.objects)
+  scene.sync(cast(),[],[],null,clock(),state.projects,false,state.clubs,state.environment,state.objects,state.props)
  }
  document.addEventListener('visibilitychange',()=>{
   if(!document.hidden){deadline=performance.now()+interval;poll()}

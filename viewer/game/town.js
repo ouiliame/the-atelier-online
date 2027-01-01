@@ -3,6 +3,7 @@
 // stride between that pivot and its clear approach can leave the walk grid.
 import {seats,spawns,spots,clear} from './floor.js'
 import {route} from './routes.js'
+import {seatTarget} from './seating.js'
 
 export const hearing=3.25
 export const roamSpeed=2.35 // metres per second for human input and server checks
@@ -100,8 +101,11 @@ export function planShift(p,slot,now){
  }
  return pathBetween(p,p.place,slot,now)
 }
-function pathBetween(p,place,slot,now,via){
- const a=p.roam?{...xy(p.roam),door:p.roam}:at(p.place,p.slot),b=at(place,slot)
+export function planSeat(p,target,now){
+ return pathBetween(p,null,null,now,null,target)
+}
+function pathBetween(p,place,slot,now,via,b=at(place,slot)){
+ const a=p.roam?{...xy(p.roam),door:p.roam}:at(p.place,p.slot)
  if(!a||!b||p.trip?.end>now)return null
  const steps=via?[...via,b.door]:dist(a.door,b.door)<1e-6?[b.door]:route(a.door,b.door)
  if(!steps.length||dist(steps.at(-1),b.door)>.005)return null
@@ -111,9 +115,12 @@ function pathBetween(p,place,slot,now,via){
  return {from:p.place,slot:p.slot,start:now,end,path}
 }
 export function positionAt(p,now){
- if(p.roam)return {...xy(p.roam),yaw:p.roam.yaw,pose:'idle',walking:false}
- const {trip:t}=p,seat=at(p.place,p.slot)
+ const {trip:t}=p
  if(!t||t.end<=now){
+  const selected=seats[p.doing?.seat??p.activity?.seat]
+  if(selected)return {...xy(selected),yaw:selected.yaw,pose:'sit',walking:false}
+  if(p.roam)return {...xy(p.roam),yaw:p.roam.yaw,pose:'idle',walking:false}
+  const seat=at(p.place,p.slot)
   if(!seat)return null
   return {...xy(seat),yaw:seat.yaw,pose:seat.pose,walking:false}
  }
@@ -133,7 +140,7 @@ export function freeOrigin(p,now){
  const {x,z,yaw}=pos
  if(clear(x,z))return {x,z,yaw}
  const trip=p.trip
- const seats=[at(p.place,p.slot)]
+ const seats=[seatTarget(p.doing?.seat??p.activity?.seat)||at(p.place,p.slot)]
  if(pos.walking){
   const start=at(trip.from,trip.slot)
   if(start&&dist(start,trip.path[0])<.0001)seats.push(start)
@@ -143,7 +150,10 @@ export function freeOrigin(p,now){
  return {...xy(seat.door),yaw}
 }
 export function near(p,q,now){
- if(!p||!q||p===q||p.place!==q.place||p.place==='entry')return false
+ if(!p||!q||p===q||p.place!==q.place)return false
+ // The landing is silent. The bench at the far end of the floor has
+ // its own small conversation, inaccessible from the spawn points.
+ if(p.place==='entry'&&(!p.roam||!q.roam||![p,q].some(v=>(v.doing||v.activity)?.id==='sit')))return false
  const a=positionAt(p,now),b=positionAt(q,now)
  return !!a&&!!b&&!a.walking&&!b.walking&&dist(a,b)<=hearing
 }

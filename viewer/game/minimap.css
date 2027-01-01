@@ -1,0 +1,26 @@
+/* Brass register around a fixed local view of the studio's floor plan. */
+#miniMap{
+ --dial:clamp(118px,11vw,150px);
+ position:fixed;top:calc(16px + env(safe-area-inset-top));right:calc(var(--pad) + env(safe-area-inset-right));
+ width:var(--dial);height:var(--dial);border-radius:50%;z-index:5;
+ color:var(--brass);background:#260f19;border:1px solid #eac183;
+ box-shadow:0 0 0 2px #30111cc4,0 4px 16px #11050947;touch-action:manipulation
+}
+body:not(.inside.driving.openStudio) #miniMap{display:none}
+#miniMap:before{
+ content:'';position:absolute;inset:2%;border-radius:50%;pointer-events:none;
+ background:repeating-conic-gradient(from -1.2deg,#ffdda5 0 2.4deg,transparent 2.4deg 90deg),
+  repeating-conic-gradient(from -.45deg,#d6a06b 0 .9deg,transparent .9deg 7.5deg)
+}
+#miniMap canvas{
+ position:absolute;inset:5%;width:90%;height:90%;border-radius:50%;pointer-events:none;
+ box-shadow:0 0 0 1px #cb9765,0 0 0 2px #30121b
+}
+#miniMap:hover{border-color:var(--cream)}
+@media(max-width:759px),(pointer:coarse){
+ #miniMap{--dial:clamp(80px,22vw,102px);top:calc(12px + env(safe-area-inset-top));right:calc(13px + env(safe-area-inset-right))}
+ .inside #localPlace{max-width:min(48vw,calc(100vw - 208px))}
+}
+@media(max-height:530px){
+ #miniMap{--dial:clamp(64px,20dvh,83px);top:calc(8px + env(safe-area-inset-top))}
+}

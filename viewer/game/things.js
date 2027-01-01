@@ -129,7 +129,7 @@ export function labels({root,open}){
   for(const o of list){
    let n=nodes.get(o.id)
    if(!n){
-    n=document.createElement('button');n.className='tagged';n.hidden=true
+    n=document.createElement('button');n.className='tagged';n.dataset.object=o.id;n.hidden=true
     n.append(Object.assign(document.createElement('kbd'),{textContent:'L'}),document.createElement('span'))
     n.onclick=()=>open(o.id);root.append(n);nodes.set(o.id,n)
    }

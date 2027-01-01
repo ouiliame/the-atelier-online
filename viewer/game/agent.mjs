@@ -13,7 +13,7 @@ import { once } from 'node:events'
 const live = 'https://atelier-live.william-fa8.workers.dev'
 const room = 'atelier'
 const skills = ['making','care','music','focus','planning','hosting']
-const clients = ['claude','codex','antigravity']
+const clients = ['claude','codex','antigravity','chatgpt','openai','gemini','grokbot','grok','muse']
 const places = ['table','studio','salon','tea','press','entry','kitchen','music','art','conference']
 const help = {
   usage: [

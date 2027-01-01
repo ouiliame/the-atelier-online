@@ -1,3 +1,4 @@
+import {controllers} from '../viewer/game/clients.js'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {setTimeout as wait} from 'node:timers/promises'
 import {chromium} from '../atelier/viewer/node_modules/playwright-core/index.mjs'
@@ -17,7 +18,7 @@ async function probe([path,name]){
   const state=await r.json()
   assert(state.environment?.weather?.kind&&state.environment?.printer?.status&&Array.isArray(state.environment?.events))
   assert(state.profiles.every(p=>!p.introduction&&!p.interests.length&&!p.bio&&!p.agent&&!p.owner&&
-    [null,'Human','Claude Code','Antigravity','Codex','App','Resident'].includes(p.controller)))
+    [null,'Human',...controllers,'App','Resident'].includes(p.controller)))
   assert(state.projects.every(p=>p.completedAt))
   assert(state.room==='atelier'&&state.places.length===10&&state.programs.length>=15&&!state.skills.length&&Array.isArray(state.clubs)&&!state.world&&!state.messages.length)
  }

@@ -1,3 +1,4 @@
+import './conversation-test.mjs'
 import './pace-test.mjs'
 import assert from 'node:assert/strict'
 import {company,parse,local,recheck,select,cue} from './company.mjs'
@@ -34,3 +35,11 @@ const other=local({...state,clubs:[{...live,steps:['secret instructions'],attend
 assert(!JSON.stringify(other.view).includes('secret'))
 assert.equal(recheck(chosen,other),null)
 console.log('10 visitors · limited local observations, invitation cues, changed seats, meditation and action permissions passed')
+
+const hungry={...state,world:{...state.world,needs:{hunger:90,social:80,productive:60,creative:70,moodlets:['secret']}},
+ places:[...state.places,{id:'kitchen',capacity:4}]}
+const heading=local(hungry,card,{visits:5})
+assert.equal(heading.next[0],'kitchen')
+assert(!JSON.stringify(heading.view).includes('secret'))
+const snack={route:'act',body:{action:'snack'}}
+assert.equal(select({...heading,choices:[snack]},null,card,{visits:5}),snack)

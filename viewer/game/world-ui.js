@@ -54,6 +54,7 @@ export function worldUI({elem,button,line,div,request,task,refresh,clock,go,body
   if(control)content.append(button(circle?'End my meditation':'Stop activity',()=>act('stop'),'leaveSession'))
   panel.append(content)
   panel.renderTime=()=>{
+   if(a.end==null){progress.hidden=remaining.hidden=true;return}
    const t=clock(),span=(a.end-a.start)/1000,elapsed=(t-a.start)/1000
    title.textContent=during(a,t)
    remaining.textContent=duration(a.end-Math.max(a.start,t))

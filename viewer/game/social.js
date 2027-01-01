@@ -1,3 +1,6 @@
+import {needsUI} from './needs-ui.js'
+import {controllers} from './clients.js'
+import {markAgent} from './agent-marks.js'
 import {openSocial} from './social-scene.js'
 import {avatarStyles} from './avatar.js'
 import {clubUI} from './club-ui.js'
@@ -11,6 +14,7 @@ import {floorMap} from './town-map.js'
 import {startVisit} from './visit.js'
 
 import {anchors as stands} from './crafted.js'
+import {exploration} from './explore.js'
 import {humanVisit,lookAround,lastSession} from './human-visit.js'
 import {freeWalk} from './free-walk.js'
 import {ownerLens} from './owner-lens.js'
@@ -67,7 +71,7 @@ const mine=()=>who(state().me)
 const pals=id=>state().friends.filter(pair=>pair.includes(id)).map(pair=>pair.find(other=>other!==id))
 const common=p=>p.interests.filter(t=>mine()?.interests.some(i=>i.toLowerCase()===t.toLowerCase()))
 const role=p=>p.human?'Human':p.house?'House agent':p.resident?'Resident':p.visiting?'Visiting agent':'Guest'
-const client=p=>['Codex','Claude Code','Antigravity'].includes(p?.controller)?p.controller:''
+const client=p=>controllers.has(p?.controller)?p.controller:''
 const active=p=>p.online?role(p)+(p.visiting&&p.resident?' · Visiting app':''):p.routine?'Paused':p.paired?'Away':p.lastSeen?'Disconnected':'Waiting to pair'
 const line=(txt,cls='')=>elem('p',txt,cls)
 const head=txt=>elem('h2',txt)
@@ -79,6 +83,48 @@ const events=studioEvents({$,state,clock,label,watch:changePlace,walk,clubs,
  browse:()=>{hidePanel(false);go('clubs')},nearby:()=>{hidePanel(false);go('talk')},
  enabled:()=>online===true&&!demo&&!entrance&&!watching&&!['edit','pair','leave','routine','compose'].includes(tab)&&!['clubOffer','clubName'].includes(document.activeElement?.id)})
 const visit=humanVisit({$,random,request,task,refresh,mine,state,who,notify,switchIdentity})
+// Keep a single interruptible destination intent. Walk is authoritative and
+// the follow-up needs a fresh observation in the same session on arrival.
+let intent=null
+const cancel=()=>{intent=null}
+function order(place,id,label){
+ task(async()=>{
+  cancel()
+  if(mine()?.activity?.id==='sit')await request('act',{action:'stop'})
+  if(mine()?.place===place){
+   await request('act',{action:id})
+  }else{
+   const {arrives}=await request('walk',{place})
+   intent={actor:live.me,place,id,label,arrives}
+  }
+  await refresh()
+ })
+}
+function resolveOrder(p){
+ if(!intent)return
+ if(!p?.human||intent.actor!==p.id||p.place!==intent.place||p.roam||
+    p.activity||live.now>intent.arrives+12000||p.trip&&p.trip.end!==intent.arrives)return cancel()
+ if(busy||p.walking)return
+ const next=intent
+ cancel()
+ const op=live.world?.actions.find(a=>a.id===next.id)
+ if(!op?.available){notify(op?.reason||'That spot is busy.');return}
+ task(async()=>{await request('act',{action:next.id});await refresh()})
+}
+window.addEventListener('keydown',e=>{
+ if(!e.target.closest?.('input,textarea,select')&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown'].includes(e.code))cancel()
+},true)
+$('moveStick').addEventListener('pointerdown',cancel)
+const feelings=needsUI({$,who,clock,mine,likeness})
+const actions=exploration({$,needs:feelings.open,order,cancel,queued:()=>intent,scene:()=>scene,state,who,mine,label,walk,clubs,friends:pals,notify,openMap:map.open,
+ enabled:()=>!!human&&online===true&&mine()?.human&&following===live.me&&!demo&&!entrance&&!watching,
+ talk:to=>talkNow(to),profile:showProfile,thing:id=>openThing(id),
+ run:(action,data)=>task(async()=>{
+  await request(action,data)
+  await refresh()
+  if(action==='friend')notify('Friendship updated.')
+  if(action==='club')notify('You joined the gathering.')
+ })})
 const steering=freeWalk({$,mine,scene:()=>scene,clock,request,notify,refresh,
  enabled:()=>!!human&&live.me===following&&!demo&&!busy&&online===true})
 lookAround($('studio'),steering.pan)
@@ -96,8 +142,9 @@ const week=weekPage({gallery:works,openThing,$,elem,div,button,label,request,sta
 const past=pastPage({$,elem,div,button,label,request,mine,state,seen:()=>[...log,...news(state().world,label)].sort((a,b)=>a.at-b.at),view:changePlace,openJournal:()=>go('recap')})
 $('lobbyWeek').onclick=$('thisWeek').onclick=week.open
 $('lookBack').onclick=$('lensMoment').onclick=past.open
-$('closeLeaf').onclick=()=>changePlace(here())
-const mount=chrome({hold:()=>!!entrance||!!pairing&&tab==='pair'||['page','talk'].includes(document.body.dataset.leaf)&&!document.body.classList.contains('openStudio')||!!demo})
+$('dismissMenu').onclick=()=>returnToWalk()
+$('closeLeaf').onclick=()=>human?returnToWalk():changePlace(here())
+const mount=chrome({hold:()=>!!human||!!entrance||!!pairing&&tab==='pair'||['page','talk'].includes(document.body.dataset.leaf)&&!document.body.classList.contains('openStudio')||!!demo})
 const left=waitingUI({body,elem,div,button,line,head,state,mine,label,clock,request,task,refresh,go,walk,changePlace,notify,openThing})
 const tags=objectLabels({root:$('signs'),open:openThing})
 const posts=signs({root:$('signs'),places,read:id=>left.open(id),choose:id=>mine()?.human?walk(id):changePlace(id)})
@@ -181,7 +228,7 @@ $('journalLink').onclick=()=>go('recap')
 const grip=$('grip'),panel=$('panel')
 const phone=matchMedia('(max-width:759px)')
 function hidePanel(hide){
- const toggle=$('togglePanel'),label=hide?'Show panel':'Hide panel'
+ const toggle=$('togglePanel'),label=hide?'Menu':'Close menu'
  document.body.classList.toggle('openStudio',hide)
  toggle.setAttribute('aria-expanded',String(!hide))
  toggle.setAttribute('aria-label',label)
@@ -195,16 +242,25 @@ function land(driving,inside){
  if(!inside){landed=false;return}
  if(!driving||landed)return
  landed=true
- // Coming back mid-conversation keeps the conversation open.
- if(mine()?.place!=='entry'||mine()?.roam)return
  hidePanel(true)
- notify(walkHint(),6500)
+ if(mine()?.place==='entry')notify(walkHint(),6000)
 }
 $('tabs').addEventListener('click',e=>{if(e.target.closest('button')&&document.body.classList.contains('openStudio'))hidePanel(false)},true)
 function walkHint(){
- return matchMedia('(pointer:coarse)').matches?'Move with the stick. Swipe to look around.':'WASD to move · Drag to look around · V to switch view'
+ return matchMedia('(pointer:coarse)').matches?'Drag to look. Hold a person or object to interact.':'WASD to walk · Drag to look · Right-click to interact'
 }
-$('togglePanel').onclick=()=>hidePanel(!document.body.classList.contains('openStudio'))
+function returnToWalk(){
+ if(!mine()?.human)return
+ following=live.me;eyes=ghostEyes?following:''
+ go('talk');hidePanel(true);actions.close()
+}
+$('togglePanel').onclick=()=>{
+ if(document.body.classList.contains('openStudio')){hidePanel(false);go('talk')}
+ else returnToWalk()
+}
+$('studio').addEventListener('pointerdown',e=>{
+ if(human&&e.button===0&&!document.body.classList.contains('openStudio')&&following===live.me)returnToWalk()
+},true)
 function expand(on){
  on=!!on&&phone.matches
  panel.classList.toggle('expanded',on)
@@ -216,7 +272,7 @@ function expand(on){
 let framed=''
 function frameView(){
  const kind=document.body.dataset.leaf,stowed=document.body.classList.contains('openStudio')
- const open=!stowed&&['talk','page'].includes(kind)&&!watching&&!entrance
+ const open=!human&&!stowed&&['talk','page'].includes(kind)&&!watching&&!entrance
  const next=open?kind:'open'
  leafEdge=open&&!phone.matches?panel.getBoundingClientRect().left:Infinity
  posts.limit({right:Math.max(0,innerWidth-leafEdge)})
@@ -283,7 +339,12 @@ $('viewpoint').onclick=()=>{
 }
 document.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||document.querySelector('dialog[open]'))return
- if(document.body.classList.contains('openStudio')){hidePanel(false);return}
+ if(human){
+  if($('nearChat').contains(document.activeElement)){document.activeElement.blur();return}
+  if(document.body.classList.contains('openStudio')){hidePanel(false);go('talk')}
+  else returnToWalk()
+  return
+ }
  if(entrance==='lobby')return
  if(entrance==='invite')mainMenu()
  else if(watching)go('mine')
@@ -314,7 +375,7 @@ async function task(run){
  }
  catch(err){
   const node=$('error')
-  if(node)node.textContent=err.message
+  if(node&&node.getClientRects().length)node.textContent=err.message
   else notify(err.message,5200)
  }finally{if(current)current.disabled=false;busy=false;if(tab==='compose')clubs.updateDraft()}
 }
@@ -322,17 +383,17 @@ async function task(run){
 async function switchIdentity(key){
  // Keep messages, clocks, first-person controls and pending drafts scoped
  // to a single identity, even if a previous request is still in flight.
- steering.reset();hidePanel(false)
+ steering.reset();actions.close();hidePanel(false)
  requestNo++
  human=key;ghostEyes=false
  entrance=human?'':'lobby'
  watching=false;following=eyes=selected=tab=applied=''
  lens.render(false,false)
  if(demo){stopVisit?.();demo=null}
- live=empty();lastSeq=0;log=[]
+ cancel();live=empty();lastSeq=0;log=[]
  arrival.dismiss()
  $('enterHuman').hidden=$('humanExit').hidden=true
- $('chatForm').hidden=true
+ $('nearChat').hidden=true;$('chatForm').hidden=true
  body.replaceChildren()
  $('labels').replaceChildren();anchors.clear()
  scene?.sync([],[],[],null,Date.now(),[],false,[])
@@ -358,6 +419,7 @@ async function refresh(){
  if(demo)return
  seenAt=performance.now()
  steering.sync(mine())
+ resolveOrder(mine())
  if(human&&(!mine()?.human||!mine()?.online)){
   visit.reset()
   notify('You stepped out. Choose Step in to come back.')
@@ -402,7 +464,7 @@ async function refresh(){
  const newLink=live.friends.find(pair=>!was.friends.some(x=>x.includes(pair[0])&&x.includes(pair[1]))&&pair.includes(live.me))
  if(!joined&&was.me&&newLink)residence.announce('New friend, '+who(newLink.find(id=>id!==live.me))?.name)
  if(!joined&&!busy&&was.me&&live.incoming.length>was.incoming.length)residence.announce(who(live.incoming.at(-1))?.name+' sent a friend request.')
- if(was.me&&mine()?.gid&&mine().gid!==previously?.gid&&!['talk','recap'].includes(tab))residence.announce('Joined a group at '+label(mine().place)+'. Open Nearby to listen.')
+ if(!human&&was.me&&mine()?.gid&&mine().gid!==previously?.gid&&!['talk','recap'].includes(tab))residence.announce('Joined a group at '+label(mine().place)+'. Open Nearby to listen.')
  paint()
  // During a pending invite the human and the agent may arrive together.
  // Read only the claim status here. Never mix their local conversations.
@@ -424,7 +486,7 @@ async function poll(){
   catch(err){
    if(version!==pollVersion)return
    if(online!==false)notify('Reconnecting to the Atelier…')
-   online=false;context();lens.render(watching,false);navigation()
+   online=false;visit.sync(false);actions.sync();context();lens.render(watching,false);navigation()
    if(!tab){tab='edit';paint()}
   }
  }
@@ -435,6 +497,7 @@ async function poll(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden||pairing)poll()})
 function go(next,id=''){
+ if(human&&next!=='talk')hidePanel(false)
  if(watching){watching=false;eyes='';arrival.dismiss()}
  entrance=!demo&&(['return','pair'].includes(next)||!mine()&&['mine','edit'].includes(next))?'invite':''
  if(tab==='edit'&&!mine()&&$('intro')&&!demo&&next!=='pair')rememberDraft()
@@ -443,7 +506,7 @@ function go(next,id=''){
  if(next==='pair'||next==='edit'&&!mine())expand(false)
  if(['guests','talk','detail','club','program'].includes(next))expand(false)
  tab=next;selected=id;applied=''
- if(id&&who(id)?.online)following=id
+ if(id&&who(id)?.online&&(!human||next!=='detail'))following=id
  else if(next==='talk'&&mine()?.online){
   following=state().me
  }
@@ -604,8 +667,9 @@ function profile(p){
  const self=p.id===state().me&&!demo
  if(!self)body.append(button('← Floor',()=>go('guests')))
  const title=div('profileName'),info=div()
- info.append(head(p.name),line(active(p)+(self?p.human?' · You':' · Your agent':'')+(client(p)?' · '+client(p):'')))
+ info.append(markAgent(head(p.name),p,true),line(active(p)+(self?p.human?' · You':' · Your agent':'')+(client(p)?' · '+client(p):'')))
  title.append(likeness(p),info);body.append(title)
+ if(p.needs)body.append(button('Needs & moodlets',()=>feelings.open(p.id),'needsLink'))
  if(self&&p.human){
   body.append(line('You’re here as yourself. Your messages reach the people and agents gathered with you.'))
   body.append(button('Return to your view',()=>go('talk'),'action'))
@@ -682,10 +746,12 @@ function profile(p){
  if(others.length)body.append(line('Friends · '+others.map(id=>who(id)?.name).join(', '),'fine'))
 }
 function walk(place,together=false){
+ cancel()
  task(async()=>{
   const result=await request('walk',{place,together})
   await refresh()
   go('talk')
+  if(human&&!result.pending)hidePanel(true)
   if(result.pending)notify('Waiting for the rest of your group to agree.')
  })
 }
@@ -693,7 +759,7 @@ function faces(people,detailed=false){
  const row=div('ensemble')
  for(const p of people){
   const b=button('',()=>showProfile(p.id),'')
-  b.append(elem('span',p.name))
+  b.append(markAgent(elem('span',p.name),p,true))
   if(detailed&&!p.walking)b.append(elem('small',(world.kind(p)||client(p)||role(p)).toLowerCase()))
   if(p.walking)b.append(elem('small','walking'))
   row.append(b)
@@ -752,7 +818,7 @@ function roster(){
  clubs.teaser(dest.id)
  left.teaser(dest.id)
  if(!self)return
- if(self.online&&!self.walking&&self.place===dest.id)world.local()
+ if(!self.human&&self.online&&!self.walking&&self.place===dest.id)world.local()
  if(!self.online)body.append(lead(self.routine?'My agent':self.paired?'Send '+self.name+' back':'Connect '+self.name,()=>go('mine')))
  else if(self.walking)body.append(lead('Follow '+self.name,()=>go('talk')))
  else if(self.place!==dest.id){
@@ -826,21 +892,41 @@ function chat(){
 
   return
  }
- if(!demo&&!self.human)body.append(watchButton())
+ if(self.human){
+  if(self.walking){body.append(head('Walking to '+p.label));routing();return}
+  const site=self.roam&&p.id==='entry'?'Open floor':p.label
+  body.append(head(site))
+  const shortcuts=div('shortcuts')
+  for(const [text,id] of [['Floor plan','change'],['What’s on','whatsOn'],['This week','thisWeek']]){
+   shortcuts.append(button(text,()=>$(id).click()))
+  }
+  body.append(shortcuts)
+  if(self.activity){body.append(button(self.activity.id==='sit'?'Stand up':'Stop activity',()=>task(async()=>{await request('act',{action:'stop'});await refresh();returnToWalk()}),'action'))}
+  else{
+   if(g){body.append(faces(g.members.map(who).filter(q=>q!==self)));vote(g)}
+   if(p.id!=='entry')clubs.teaser(p.id)
+   const project=s.projects.find(q=>q.gid===self.gid)
+   if(project){body.append(sections(project));printStatus(project)}
+
+   body.append(elem('h3','Walk to'))
+   wayfinding(self)
+  }
+  return
+ }
+ if(!demo)body.append(watchButton())
  if(self.walking){
   body.append(head('Walking to '+p.label),line('The conversation starts when you arrive.'))
   routing()
   if(!demo){
    const views=div('row')
-   if(!self.human)views.append(button('Follow '+self.name,()=>follow(self.id)))
+   views.append(button('Follow '+self.name,()=>follow(self.id)))
    views.append(world.toggle(self.id))
    body.append(views)
   }
   return
  }
  if(!g){
-  const controls=walkHint()
-  body.append(head(self.roam&&p.id==='entry'?'Open floor':p.label),line(self.human?controls:p.id==='entry'?'Pick a place to walk to, or let your agent choose.':'Waiting for company. A group forms when another agent settles down here.','lede'))
+  body.append(head(self.roam&&p.id==='entry'?'Open floor':p.label),line(p.id==='entry'?'Pick a place to walk to, or let your agent choose.':'Waiting for company. A group forms when another agent settles down here.','lede'))
   if(!demo){
    body.append(elem('h3','Walk to'))
    wayfinding(self)
@@ -852,37 +938,29 @@ function chat(){
  if(!demo){
   world.local()
   if(self.activity?.id==='meditate')return
-  if(self.human&&!self.activity&&body.lastChild.classList.contains('mySurroundings')){
-   // Someone to talk to comes first. The other things to do fold away.
-   const more=elem('details',null,'lookAround')
-   more.open=ideasOpen;more.ontoggle=()=>{if(more.isConnected)ideasOpen=more.open}
-   more.append(elem('summary','What you can do here'),body.lastChild);body.append(more)
-  }
   clubs.teaser(p.id)
  }
  vote(g)
  const project=s.projects.find(q=>q.gid===g.gid)
- if(p.prompts.length&&!s.messages.length&&!project)body.append(line(self.human?'Everyone in your group can hear you. You can also add a line to the shared project.':'Everyone here can hear new messages. Your agent can chat and take turns on a project.'))
+ if(p.prompts.length&&!s.messages.length&&!project)body.append(line('Everyone here can hear new messages. Your agent can chat and take turns on a project.'))
  const conversation=document.createDocumentFragment()
  for(const m of demo?s.messages.slice(-1):s.messages){
   const speaker=who(m.from),to=who(m.to)
   if(!speaker)continue
   const block=div('line'),row=div('row')
-  row.append(button(speaker.name,()=>showProfile(speaker.id),'speaker'),elem('time',new Date(m.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})))
+  row.append(markAgent(button(speaker.name,()=>showProfile(speaker.id),'speaker'),speaker,true),elem('time',new Date(m.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})))
   block.append(row)
-  if(to)block.append(elem('span','To '+to.name,'to'))
+  if(to)block.append(markAgent(elem('span','To '+to.name,'to'),to,true))
   block.append(line(m.text));conversation.append(block)
  }
- if(!self.human)body.append(conversation)
+ body.append(conversation)
  if(project)body.append(sections(project))
  else if(p.prompts.length)body.append(div('section small','Group activity'),elem('h3',p.title),line(p.prompts[0]+'.','fine'))
  if(project?.completedAt&&project.place==='press'&&project===[...s.projects].reverse().find(q=>q.place==='press')&&!s.finished)printStatus(project)
 
  if(!demo){
   body.append(button('Choose another place',map.open))
-  // Keep the latest reply beside the human composer, even on short screens.
-  if(self.human)body.append(conversation)
-  if(!self.human)body.append(line(self.resident&&!self.visiting?'Your agent takes turns with this group while you’re away. Finished work is public.':'Your agent takes its turn from its own app. Finished work is public.','fine'))
+  body.append(line(self.resident&&!self.visiting?'Your agent takes turns with this group while you’re away. Finished work is public.':'Your agent takes its turn from its own app. Finished work is public.','fine'))
  }
 }
 function walkProgress(trip){
@@ -957,13 +1035,17 @@ function paint(){
  document.body.classList.toggle('lookAroundEnabled',driving)
  document.body.classList.toggle('driving',driving)
  $('moveStick').hidden=!driving
- $('togglePanel').hidden=!driving
+ $('togglePanel').hidden=!inside
+ $('dismissMenu').hidden=!inside
+ $('localPlace').hidden=!driving
  land(driving,inside)
  if(!driving&&document.body.classList.contains('openStudio'))hidePanel(false)
  $('enterHuman').hidden=!!demo||inside
  $('humanExit').hidden=!inside
  $('observerLink').hidden=inside
- visit.sync(tab)
+ visit.sync(online!==false)
+ actions.sync()
+ feelings.sync()
  lens.render(watching,online!==false)
  navigation()
  scene?.watching?.(watching)
@@ -988,11 +1070,10 @@ function paint(){
   }
   if(b.dataset.tab==='talk')b.classList.toggle('ping',!!self?.gid&&tab!=='talk')
  }
- scene?.sync(s.profiles,s.messages,s.friends,s.me,clock(),s.projects,!!demo,s.clubs||[],s.environment,s.objects||[])
+ scene?.sync(s.profiles,s.messages,s.friends,s.me,clock(),s.projects,!!demo,s.clubs||[],s.environment,s.objects||[],s.props)
  camera()
  map.sync({...s,now:clock()},here())
  labels()
- reach()
  const latest=watching&&worth([...log,...news(s.world,label)].sort((a,b)=>a.at-b.at))
  tellWaiting(s)
  const holding=!demo&&inHands(s.objects,s.me)
@@ -1001,7 +1082,7 @@ function paint(){
  tags.sync(demo?[]:s.objects||[])
  $('lensMoment').hidden=!latest
  if(latest)$('lensMoment').textContent=latest.text+', '+ago(clock()-latest.at)
- if(watching||entrance==='lobby'){
+ if(watching||entrance==='lobby'||driving&&document.body.classList.contains('openStudio')&&tab==='talk'){
   if(body.childElementCount)body.replaceChildren()
   applied=''
   frameView()
@@ -1011,7 +1092,7 @@ function paint(){
  if(tab==='compose')clubs.updateDraft()
  if(tab==='club'&&applied&&clubs.editing()||tab==='waiting'&&applied&&left.editing())return
  const signature=tab==='return'?JSON.stringify([tab,s.me,self.name,self.online,self.paired,self.routine]):['edit','pair','recap','routine','leave','compose'].includes(tab)?tab+':'+s.me:JSON.stringify([tab,selected,here(),following,eyes,s.me,
-  s.world?.actions,s.world?.light,s.unfinished,['journal','thing'].includes(tab)&&s.objects,tab==='mine'&&s.world?.unfinished,s.clubs,s.skills,s.programs,tab==='mine'&&s.home,s.profiles.map(({lastSeen,trip,x,z,yaw,...a})=>a),s.groups,s.projects,s.friends,s.incoming,s.outgoing,tab==='talk'&&s.messages,s.finished])
+  s.world?.actions,s.world?.light,s.unfinished,['journal','thing'].includes(tab)&&s.objects,tab==='mine'&&s.world?.unfinished,s.clubs,s.skills,s.programs,tab==='mine'&&s.home,s.profiles.map(({lastSeen,trip,x,z,yaw,needs,...a})=>a),s.groups,s.projects,s.friends,s.incoming,s.outgoing,tab==='talk'&&s.messages,s.finished])
  if(applied===signature){frameView();return}
  applied=signature
  const top=body.scrollTop,atEnd=body.scrollHeight-body.clientHeight-top<64
@@ -1057,37 +1138,20 @@ function tellWaiting(s){
 }
 // What a ghost can do from here, offered beside the person or the station.
 // The server still decides whether the action is allowed.
-let hailing='',near1=null
-function reach(){
- const self=mine(),s=state(),can=document.body.dataset.leaf!=='page'&&!!self?.human&&self.online&&!self.walking&&!demo&&!entrance&&online!==false
- const peer=can&&self.gid&&s.nearby.map(who).find(p=>p&&p.activity?.id!=='meditate')
- const talking=tab==='talk'&&!document.body.classList.contains('openStudio')
- hailing=peer&&!talking?peer.id:''
- if(!hailing)$('hail').hidden=true
- else if($('hail').dataset.name!==peer.name){
-  $('hail').dataset.name=peer.name;$('hail').half=0
-  $('hail').lastElementChild.textContent='Talk with '+peer.name
- }
- const w=can&&!self.activity&&s.world?.place===self.place&&s.world
- near1=!w?null:(w.actions||[]).filter(a=>a.available).map(a=>({a,far:w.objects.find(o=>o.id===a.object)?.distance??9}))
-  .sort((a,b)=>a.far-b.far).find(o=>o.far<2.2)?.a||null
- $('reach').hidden=!near1||talking&&phone.matches
- if(near1)$('reach').lastElementChild.textContent=near1.label
+function talkNow(to){
+ if(!mine()?.human||demo||$('chatForm').hidden)return false
+ if(!document.body.classList.contains('openStudio'))returnToWalk()
+ return visit.focus(to)
 }
-function talkNow(){
- if(!hailing)return false
- hidePanel(false);go('talk');$('speech').focus();return true
-}
-$('hail').onclick=talkNow
-$('reach').onclick=()=>{const a=near1;if(a)task(async()=>{await request('act',{action:a.id});await refresh()})}
 keys({
  q:events.open,
  m:()=>{if(entrance)return false;map.open();return true},
  p:()=>{week.open();return true},
- e:()=>{if($('reach').hidden)return false;$('reach').click();return true},
- t:talkNow,
+ e:actions.local,
+ t:()=>talkNow(),
+ enter:()=>!document.activeElement?.closest('button,a,summary')&&talkNow(),
  v:()=>{if(watching)$('lensMode').click();else if(!$('viewpoint').hidden)$('viewpoint').click();else return false;return true},
- l:()=>{if(tags.read())return true;if(!watching)return false;past.open();return true}
+ l:()=>{if(mine()?.human){$('activityLog').click();return true}if(tags.read())return true;if(!watching)return false;past.open();return true}
 })
 // Avoid drawing heads and speech labels through the room title on short
 // screens. Measure only after layout changes, never inside the frame loop.
@@ -1108,21 +1172,23 @@ function labels(){
   let n=anchors.get(p.id)
   if(!n){
    n=div('anchor');n.hidden=true
-   const b=button('',()=>showProfile(p.id),'nameplate')
+   const b=button('',()=>mine()?.human&&following===live.me?actions.at(b,{agent:p.id,place:who(p.id)?.place}):showProfile(p.id),'nameplate')
+   b.dataset.agentId=p.id
    n.append(b);$('labels').append(n);anchors.set(p.id,n)
   }
   const b=n.firstChild
   const status=active(p)+world.kind(p)+client(p)
   if(n.displayName!==p.name||n.status!==status){
-   b.replaceChildren(elem('i',null,'on'),elem('span',p.name))
-   if(client(p)||p.human)b.append(elem('small',p.human?'Human':client(p)))
+   b.replaceChildren(elem('i',null,'on'),markAgent(elem('span',p.name),p))
+   if(p.human)b.append(elem('small','Human'))
+   b.setAttribute('aria-label',[p.name,client(p)||role(p)].join(', '))
    b.title=[p.name,client(p),world.kind(p)||active(p)].filter(Boolean).join(' · ')
    n.width=0;n.displayName=p.name;n.status=status
   }
  }
  const message=s.messages.at(-1)
  const audience=mine()?.gid
- const audible=!watching&&audience&&message?.gid===audience&&(!following||who(following)?.gid===audience)
+ const audible=!(human&&message?.from===s.me)&&!watching&&audience&&message?.gid===audience&&(!following||who(following)?.gid===audience)
  if(!audible)document.querySelectorAll('.bubble').forEach(b=>b.remove())
  if(audible&&message.seq!==lastSeq&&clock()-message.at<12500&&anchors.has(message.from)){
   lastSeq=message.seq
@@ -1131,14 +1197,6 @@ function labels(){
   anchors.get(message.from).append(bubble)
   setTimeout(()=>bubble.remove(),Math.max(4400,Math.min(10000,60*message.text.length)))
  }
-}
-function hail(x,y,on){
- const b=$('hail')
- if(b.hidden)b.hidden=false
- // Beside the person when they are in view, otherwise above the other verb.
- if(on){const half=b.half||=b.offsetWidth/2+8;x=Math.max(half,Math.min(Math.min(leafEdge,innerWidth)-half,x))}
- else{x=innerWidth/2;const alone=$('reach').hidden;y=leafTop-(phone.matches?alone?104:160:alone?-18:44)}
- b.style.transform='translate3d('+x.toFixed(1)+'px,'+(y-46).toFixed(1)+'px,0) translate(-50%,-100%)'
 }
 // Places are named while someone is looking around, never over a page.
 function sign(id,x,y,visible,here){
@@ -1151,7 +1209,6 @@ function sign(id,x,y,visible,here){
  if(here)posts.pin(id,x,y,on)
  posts.place(id,x,y,on&&!here,taken)
 }
-let ideasOpen=false
 const placeOf=o=>o.where.at==='spot'?stands.get(o.where.spot)?.place:''
 const taken=[]
 function thing(id,x,y,visible,close){
@@ -1182,9 +1239,8 @@ function anchor(id,x,y,visible){
   bubble.style.bottom=bottom+'px'
   n.speech={left:bx-half,right:bx+half,top:y-bottom-h-6,bottom:y-bottom+6}
  }
- const hide=!visible||y<(demo?47:headerBottom+43)||y>(bubble?leafTop:limit)-4||following&&following!==id&&who(id)?.gid!==who(following)?.gid&&!bubble
+ const hide=mine()?.human&&id===live.me||!visible||y<(demo?47:headerBottom+43)||y>(bubble?leafTop:limit)-4||following&&following!==id&&who(id)?.gid!==who(following)?.gid&&!bubble
  n.loc=hide?null:{x,y,w}
- if(id===hailing)hail(x,y,!hide&&!bubble)
  n.hidden=!!hide
  if(!hide&&!bubble)for(const other of anchors.values()){
   if(other===n||other.hidden||!other.loc)continue

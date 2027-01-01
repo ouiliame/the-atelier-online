@@ -149,12 +149,13 @@ async function visit(browser,phone){
    await loc('#viewpoint[aria-pressed=false]').waitFor()
    await click('#change')
    await loc('#plan').getByRole('button',{name:'Walk to Tea lounge',exact:true}).first().click()
-   await loc('#pace').waitFor()
+   await loc('#journey').waitFor()
    const mid=await position()
    assert(mid.walking&&mid.trip&&mid.place==='tea')
    const resumed=await key('s')
    assert(!resumed.walking&&!resumed.trip&&distance(resumed,mid)<4,'Did not take over on the path')
    stage='desktop message draft'
+   await click('#togglePanel')
    await page.getByRole('button',{name:'Walk to Long table',exact:true}).click()
    await loc('#speech').click()
    const atTable=strides
